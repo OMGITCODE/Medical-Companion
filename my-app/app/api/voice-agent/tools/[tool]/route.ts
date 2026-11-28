@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { answerQuestion, normalize } from "@/lib/ivr/answers";
 import { pinFormat, verifyPin, version } from "@/lib/ivr/credentials";
 import { loadRecord } from "@/lib/ivr/records";
+import { conditionsFor, findKnownFoods, isFoodQuestion, judgeFoods } from "@/lib/ivr/food";
+import { classifyFoods } from "@/lib/ivr/food-classify";
 import { authorized, callerStatus, markVerified, resolveCall } from "@/lib/voice-agent/calls";
 import { unsealPhone } from "@/lib/voice-agent/token";
 
@@ -110,7 +112,19 @@ export async function POST(req: Request, { params }: Ctx) {
         if (!call.profileId || !call.version) return reply("The caller is not verified yet. Ask for their six digit profile PIN first.");
         const record = await loadRecord(call.profileId, phone);
         if (!record?.ivrCredential || version(record.ivrCredential.hash) !== call.version) return reply(unavailable);
-        return reply(answerQuestion(question, record, await db.diseaseGuide.findMany()));
+        const guides = await db.diseaseGuide.findMany();
+        const general = answerQuestion(question, record, guides);
+        // Safety answers (emergency, dose changes, "can I take") always win over food advice.
+        const safety = /^(For a possible emergency|For changes to treatment|Ask your clinician or pharmacist)/.test(general);
+        const aboutMedicine = /(medicine|medicines|medication|tablet|tablets|pill|pills|dose|prescription)/i.test(question) ||
+          record.medications.some(m => [m.name, m.genericName].some(n => n && normalize(question).includes(normalize(n))));
+        if (!safety && !aboutMedicine && isFoodQuestion(question)) {
+          const known = findKnownFoods(question);
+          const foods = known.length ? known : await classifyFoods(question);
+          const verdict = judgeFoods(foods, conditionsFor(question, record.conditions, guides), record.allergies);
+          if (verdict) return reply(verdict);
+        }
+        return reply(general);
       }
 
       default:
