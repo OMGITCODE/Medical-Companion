@@ -1,7 +1,7 @@
 import { AIMessage, HumanMessage } from "@langchain/core/messages";
 import type { LangGraphRunnableConfig } from "@langchain/langgraph";
 import type { AgentDeps } from "@/lib/agent/deps";
-import { normalizeExtracted } from "@/lib/agent/intake";
+import { fillReminderDefaults, normalizeExtracted } from "@/lib/agent/intake";
 import { lastHumanInput } from "@/lib/agent/messages";
 import type { ExtractedMed } from "@/lib/agent/schemas";
 import type { AgentStateT, AgentUpdate } from "@/lib/agent/state";
@@ -31,6 +31,8 @@ export function extractPrescriptionNode(deps: AgentDeps) {
       meds = out.medicines
         .map(normalizeExtracted)
         .filter((m): m is ExtractedMed => m !== null)
+        // Typed reminder with a time: no follow-up questions, go straight to the confirmation card.
+        .map((m) => (input.imageDataUrl ? m : fillReminderDefaults(m)))
         .slice(0, MAX_MEDS);
     } catch (err) {
       console.error("[agent] extraction failed", err);

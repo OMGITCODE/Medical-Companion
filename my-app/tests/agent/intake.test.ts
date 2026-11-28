@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  fillReminderDefaults,
   applyAnswer,
   missingFields,
   nextMissing,
@@ -186,5 +187,21 @@ describe("confirmedMedSchema", () => {
   it("requires a duration unless ongoing", () => {
     expect(confirmedMedSchema.safeParse({ ...ok, ongoing: false }).success).toBe(false);
     expect(confirmedMedSchema.safeParse({ ...ok, ongoing: false, durationDays: 5 }).success).toBe(true);
+  });
+});
+
+describe("reminder requests (typed, with a clock time)", () => {
+  it("fills food, duration and dose so nothing is asked", () => {
+    const m = fillReminderDefaults(extracted({ name: "Paracetamol", strength: null, frequency: null, timesOfDay: ["11:33"], foodRelation: null, durationDays: null, ongoing: null }));
+    expect(m.foodRelation).toBe("ANY");
+    expect(m.ongoing).toBe(true);
+    expect(m.strength).toBe("as prescribed");
+    expect(nextMissing([m])).toBeNull();
+  });
+  it("keeps what the user said and leaves requests without a time alone", () => {
+    const m = fillReminderDefaults(extracted({ strength: "500 mg", timesOfDay: ["21:00"], foodRelation: "AFTER_FOOD", durationDays: 5, ongoing: false }));
+    expect([m.strength, m.foodRelation, m.durationDays, m.ongoing]).toEqual(["500 mg", "AFTER_FOOD", 5, false]);
+    const noTime = extracted({ strength: null, timesOfDay: null, frequency: null });
+    expect(fillReminderDefaults(noTime)).toBe(noTime);
   });
 });

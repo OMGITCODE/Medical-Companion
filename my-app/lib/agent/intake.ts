@@ -111,6 +111,23 @@ export function missingFields(med: ExtractedMed): IntakeField[] {
   return INTAKE_FIELDS.filter((f) => isFieldMissing(med, f));
 }
 
+/**
+ * A typed request that already gives a clock time ("schedule paracetamol daily at 11:33") is a reminder:
+ * fill what wasn't said with neutral defaults instead of asking one question per field. Everything stays
+ * editable on the confirmation card, which still needs the caregiver's tap.
+ */
+export function fillReminderDefaults(med: ExtractedMed): ExtractedMed {
+  if (!(med.timesOfDay?.length ?? 0)) return med;
+  const out: ExtractedMed = { ...med, skipped: [...med.skipped] };
+  if (out.foodRelation === null) out.foodRelation = "ANY";
+  if (!(out.ongoing === true || (out.durationDays !== null && out.durationDays > 0))) out.ongoing = true;
+  if (parseStrength(out.strength) === null) {
+    out.strength = "as prescribed";
+    if (!out.skipped.includes("strength")) out.skipped.push("strength");
+  }
+  return out;
+}
+
 /** First (medicine, field) that is missing and the user hasn't skipped. */
 export function nextMissing(meds: ExtractedMed[]): { index: number; field: IntakeField } | null {
   for (let i = 0; i < meds.length; i++) {
