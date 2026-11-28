@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ImagePlus, Pencil, Play, Plus, Send, Square, X } from "lucide-react";
+import { BookmarkCheck, History, ImagePlus, Pencil, Play, Plus, Send, Square, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmMedsCard } from "@/components/chat/confirm-meds-card";
 import { MicButton } from "@/components/voice/mic-button";
@@ -13,7 +13,16 @@ import type { AgentInterrupt, ConfirmMedsInterrupt, ConfirmedMed } from "@/lib/a
 import { ChatRequestError, streamAgent } from "@/lib/chat-client";
 import { cn } from "@/lib/utils";
 
-type Msg = { id: string; role: "user" | "assistant"; text: string; image?: string; streaming?: boolean };
+type Msg = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  image?: string;
+  streaming?: boolean;
+  /** Readings / notes this reply saved to long-term memory. */
+  saved?: string[];
+};
+type ThreadSummary = { threadId: string; title: string; createdAt: string };
 type InputMode = "text" | "voice";
 
 const HEARD_DELAY_MS = 2000;
@@ -58,6 +67,8 @@ export function ChatPanel({
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmMedsInterrupt | null>(null);
   const [heard, setHeard] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [threads, setThreads] = useState<ThreadSummary[] | null>(null);
   const heardTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -76,6 +87,35 @@ export function ChatPanel({
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, confirm]);
 
+  /** Opens a saved conversation (messages + anything it is waiting for). */
+  const loadThread = useCallback(
+    async (id: string): Promise<boolean> => {
+      const res = await fetch(`/api/profiles/${profile.id}/threads/${id}`);
+      if (!res.ok) return false;
+      const t = (await res.json()) as {
+        threadId: string;
+        messages: { id: string | null; role: "user" | "assistant"; text: string; hasImage: boolean }[];
+        pendingInterrupt: AgentInterrupt | null;
+      };
+      const restored: Msg[] = t.messages.map((m) => ({
+        id: m.id ?? uid(),
+        role: m.role,
+        text: m.hasImage && m.role === "user" ? `📷 ${m.text}` : m.text,
+      }));
+      if (t.pendingInterrupt?.kind === "missing_info") {
+        restored.push({ id: uid(), role: "assistant", text: t.pendingInterrupt.question });
+      }
+      setConfirm(t.pendingInterrupt?.kind === "confirm_meds" ? t.pendingInterrupt : null);
+      setThreadId(t.threadId);
+      setMessages(restored);
+      try {
+        localStorage.setItem(storageKey, t.threadId);
+      } catch {}
+      return true;
+    },
+    [profile.id, storageKey],
+  );
+
   // Restore the last conversation for this profile.
   useEffect(() => {
     let saved: string | null = null;
@@ -85,28 +125,16 @@ export function ChatPanel({
       /* storage unavailable */
     }
     if (!saved) return;
-    (async () => {
-      const res = await fetch(`/api/profiles/${profile.id}/threads/${saved}`);
-      if (!res.ok) {
-        try {
-          localStorage.removeItem(storageKey);
-        } catch {}
-        return;
-      }
-      const t = (await res.json()) as {
-        threadId: string;
-        messages: { id: string | null; role: "user" | "assistant"; text: string; hasImage: boolean }[];
-        pendingInterrupt: AgentInterrupt | null;
-      };
-      setThreadId(t.threadId);
-      const restored: Msg[] = t.messages.map((m) => ({ id: m.id ?? uid(), role: m.role, text: m.text }));
-      if (t.pendingInterrupt?.kind === "missing_info") {
-        restored.push({ id: uid(), role: "assistant", text: t.pendingInterrupt.question });
-      }
-      if (t.pendingInterrupt?.kind === "confirm_meds") setConfirm(t.pendingInterrupt);
-      setMessages(restored);
-    })().catch(() => {});
-  }, [profile.id, storageKey]);
+    loadThread(saved)
+      .then((ok) => {
+        if (!ok) {
+          try {
+            localStorage.removeItem(storageKey);
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }, [loadThread, storageKey]);
 
   const rememberThread = useCallback(
     (id: string) => {
@@ -145,6 +173,11 @@ export function ChatPanel({
           } else if (e.type === "final") {
             setReply(e.text || acc); // final text is authoritative (guardrail may have changed it)
             spoken = e.text || acc;
+            const saved = [...(e.savedMemory?.readings ?? []), ...(e.savedMemory?.notes ?? [])];
+            if (saved.length > 0) {
+              setMessages((m) => m.map((x) => (x.id === replyId ? { ...x, saved } : x)));
+              router.refresh(); // update the memory card on the page
+            }
           } else if (e.type === "error") {
             setReply(e.message);
           }
@@ -161,7 +194,7 @@ export function ChatPanel({
       }
       if (spoken && (profile.readRepliesAloud || mode === "voice")) void voice.speak(spoken);
     },
-    [profile.readRepliesAloud, rememberThread, voice],
+    [profile.readRepliesAloud, rememberThread, router, voice],
   );
 
   const send = useCallback(
@@ -226,6 +259,33 @@ export function ChatPanel({
     inputRef.current?.focus();
   };
 
+  const openHistory = async () => {
+    setShowHistory(true);
+    setThreads(null);
+    try {
+      const res = await fetch(`/api/profiles/${profile.id}/threads`);
+      setThreads(res.ok ? ((await res.json()) as { threads: ThreadSummary[] }).threads : []);
+    } catch {
+      setThreads([]);
+    }
+  };
+
+  const openThread = async (id: string) => {
+    voice.stopSpeaking();
+    if (await loadThread(id)) setShowHistory(false);
+    else toast.error("Couldn't open that conversation.");
+  };
+
+  const removeThread = async (id: string) => {
+    const res = await fetch(`/api/profiles/${profile.id}/threads/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      toast.error("Couldn't delete that conversation.");
+      return;
+    }
+    setThreads((ts) => ts?.filter((t) => t.threadId !== id) ?? null);
+    if (id === threadId) newChat();
+  };
+
   const newChat = () => {
     setThreadId(null);
     setMessages([]);
@@ -260,11 +320,58 @@ export function ChatPanel({
               </Button>
             )
           ) : null}
+          <Button
+            variant={showHistory ? "secondary" : "ghost"}
+            size="xl"
+            aria-expanded={showHistory}
+            onClick={() => (showHistory ? setShowHistory(false) : void openHistory())}
+            disabled={busy}
+          >
+            <History aria-hidden /> History
+          </Button>
           <Button variant="ghost" size="xl" onClick={newChat} disabled={busy}>
             <Plus aria-hidden /> New chat
           </Button>
         </div>
       </div>
+
+      {showHistory ? (
+        <div className="rounded-lg border bg-muted/40 p-3" aria-label="Past conversations">
+          {threads === null ? (
+            <p className="text-base text-muted-foreground">Loading…</p>
+          ) : threads.length === 0 ? (
+            <p className="text-base text-muted-foreground">No past conversations yet.</p>
+          ) : (
+            <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+              {threads.map((t) => (
+                <li key={t.threadId} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void openThread(t.threadId)}
+                    className={cn(
+                      "flex min-h-12 flex-1 flex-col items-start rounded-md px-3 py-2 text-left hover:bg-muted",
+                      t.threadId === threadId && "bg-muted font-semibold",
+                    )}
+                  >
+                    <span className="text-base">{t.title}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {new Date(t.createdAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+                    </span>
+                  </button>
+                  <Button
+                    variant="ghost"
+                    size="icon-lg"
+                    aria-label={`Delete conversation: ${t.title}`}
+                    onClick={() => void removeThread(t.threadId)}
+                  >
+                    <Trash2 aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
 
       {voice.basicMode ? (
         <p className="w-fit rounded-md bg-muted px-3 py-1 text-sm text-muted-foreground">Basic voice mode</p>
@@ -290,6 +397,18 @@ export function ChatPanel({
               <img src={m.image} alt="Prescription" className="mb-2 max-h-48 rounded-md" />
             ) : null}
             {m.text ? <RichText text={m.text} /> : m.streaming ? "…" : ""}
+            {m.saved?.length ? (
+              <div className="mt-2 flex flex-wrap gap-2 whitespace-normal">
+                {m.saved.map((s) => (
+                  <span
+                    key={s}
+                    className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-sm font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100"
+                  >
+                    <BookmarkCheck className="size-4" aria-hidden /> Saved: {s}
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
         ))}
         {confirm ? (

@@ -7,6 +7,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { db } from "@/lib/db";
 import { voiceProvider } from "@/lib/voice/provider";
+import { MemoryCard } from "@/components/memory-card";
+import { formatReading, READING_LABEL } from "@/lib/memory/readings";
+import { addDaysYmd, hhmmInZone, ymdInZone } from "@/lib/schedule/time";
+import { getMemory } from "@/lib/services/memory";
 import { requireSessionUser } from "@/lib/session";
 
 const FOOD_LABEL = {
@@ -24,6 +28,27 @@ export default async function ProfilePage({ params }: { params: Promise<{ id: st
     include: { medications: { where: { active: true }, orderBy: { name: "asc" } } },
   });
   if (!profile) notFound();
+
+  // Long-term memory, with dates formatted here in the person's time zone.
+  const memory = await getMemory(profile.id, 30);
+  const when = (d: Date) => {
+    const today = ymdInZone(new Date(), profile.timezone);
+    const day = ymdInZone(d, profile.timezone);
+    const time = hhmmInZone(d, profile.timezone);
+    if (day === today) return `today ${time}`;
+    if (day === addDaysYmd(today, -1)) return `yesterday ${time}`;
+    return `${day} ${time}`;
+  };
+  const view = (r: (typeof memory.readings)[number]) => ({
+    id: r.id,
+    kind: r.kind,
+    label: READING_LABEL[r.kind].en,
+    display: formatReading(r).replace(`${READING_LABEL[r.kind].en} `, ""),
+    when: when(r.measuredAt),
+  });
+  const latest = Object.values(memory.latest).map(view);
+  const recent = memory.readings.map(view);
+  const notes = memory.notes.map((n) => ({ id: n.id, text: n.text, when: when(n.createdAt).replace(/ \d\d:\d\d$/, "") }));
 
   return (
     <div className="flex flex-col gap-8">
@@ -61,6 +86,8 @@ export default async function ProfilePage({ params }: { params: Promise<{ id: st
         }}
         voiceProvider={voiceProvider()}
       />
+
+      <MemoryCard profileId={profile.id} name={profile.name} latest={latest} recent={recent} notes={notes} />
 
       <section className="flex flex-col gap-4">
         <h2 className="text-2xl font-semibold">Medicines</h2>

@@ -1,8 +1,8 @@
 import type { LangGraphRunnableConfig } from "@langchain/langgraph";
 import type { AgentDeps } from "@/lib/agent/deps";
-import { lastHumanInput } from "@/lib/agent/messages";
+import { lastHumanInput, precedingTexts } from "@/lib/agent/messages";
 import type { AgentStateT, AgentUpdate, ProfileContext } from "@/lib/agent/state";
-import { parseReadings } from "@/lib/memory/readings";
+import { parseReadingsInContext } from "@/lib/memory/readings";
 import { ALCOHOL_TERMS, CONDITION_SYNONYMS, GRAPEFRUIT_TERMS } from "@/lib/safety/lexicon";
 import { evaluateReadings } from "@/lib/safety/vitals";
 import { checkLabelInteractions } from "@/lib/safety/openfda";
@@ -44,7 +44,7 @@ export function safetyCheckNode(deps: AgentDeps) {
     const hasDiabetes = profile.conditions.some((c) => CONDITION_SYNONYMS[c.toLowerCase().trim()] === "diabetes");
     const ruleFlags = mergeFlags(
       evaluateQuestion(text, sp),
-      evaluateReadings(parseReadings(text), profile.language, hasDiabetes),
+      evaluateReadings(parseReadingsInContext(text, precedingTexts(state.messages)), profile.language, hasDiabetes),
     );
 
     // What to look for in labels: drugs named in the question, unknown drug-like words, alcohol, grapefruit.
