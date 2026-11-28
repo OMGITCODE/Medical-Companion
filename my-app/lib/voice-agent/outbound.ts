@@ -13,12 +13,16 @@ import { sealPhone } from "@/lib/voice-agent/token";
  */
 const provider = () => process.env.ELEVENLABS_PHONE_PROVIDER ?? "twilio";
 
+/** Names (never values) of settings the current phone provider still needs. Empty = ready. */
+export function missingCallSettings(): string[] {
+  const needed = ["ELEVENLABS_API_KEY", "ELEVENLABS_AGENT_ID", "ELEVENLABS_AGENT_SECRET", ...(provider() === "twilio_register"
+    ? ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "IVR_PHONE_NUMBER", "APP_BASE_URL", "AUTH_SECRET"]
+    : ["ELEVENLABS_AGENT_PHONE_NUMBER_ID"])];
+  return needed.filter(k => !process.env[k]);
+}
+
 export function outboundConfigured(): boolean {
-  const base = !!(process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_AGENT_ID && process.env.ELEVENLABS_AGENT_SECRET);
-  if (provider() === "twilio_register")
-    return base && !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN &&
-      process.env.IVR_PHONE_NUMBER && process.env.APP_BASE_URL && process.env.AUTH_SECRET);
-  return base && !!process.env.ELEVENLABS_AGENT_PHONE_NUMBER_ID;
+  return missingCallSettings().length === 0;
 }
 
 const failed = () => new ApiError(502, "UPSTREAM_ERROR", "The call could not be started. Please try again.");

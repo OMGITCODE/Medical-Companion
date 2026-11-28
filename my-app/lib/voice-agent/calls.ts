@@ -8,6 +8,14 @@ import { normalizePhone } from "@/lib/validation/phone";
  * is bound to the ElevenLabs conversation id (a system variable the LLM cannot change).
  */
 
+// Values pasted into a dashboard or piped from a shell can carry stray spaces or line breaks,
+// which silently break comparisons, URLs and Twilio signatures. Clean them once, on import.
+for (const k of ["ELEVENLABS_PHONE_PROVIDER", "APP_BASE_URL", "IVR_PHONE_NUMBER", "ELEVENLABS_AGENT_ID",
+  "ELEVENLABS_AGENT_PHONE_NUMBER_ID", "ELEVENLABS_AGENT_SECRET", "ELEVENLABS_API_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"]) {
+  const v = process.env[k];
+  if (v !== undefined) process.env[k] = v.trim();
+}
+
 export const SECRET_HEADER = "x-agent-secret";
 const CALL_TTL_MS = 30 * 60_000;
 
