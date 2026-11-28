@@ -1,5 +1,5 @@
 import pg from "pg";
-import { pgConnectionString } from "@/lib/pg-url";
+import { pgPoolConfig } from "@/lib/pg-url";
 
 /**
  * One node-postgres pool shared by Prisma (via @prisma/adapter-pg) and the LangGraph
@@ -18,7 +18,7 @@ const globalForPg = globalThis as unknown as { pgPool?: pg.Pool };
 
 export function getPgPool(): pg.Pool {
   if (!globalForPg.pgPool) {
-    const pool = new pg.Pool({ connectionString: pgConnectionString(), max: poolMax() });
+    const pool = new pg.Pool({ ...pgPoolConfig(), max: poolMax() });
     pool.on("error", (err) => console.error("[pg] idle client error", err));
     globalForPg.pgPool = pool;
   }

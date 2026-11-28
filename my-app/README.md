@@ -47,6 +47,18 @@ npm run dev                   # http://localhost:3000
 Demo login: `demo@medcompanion.test` / `demo1234`. Mom has diabetes + hypertension and takes
 Metformin and Amlodipine (with 7 days of dose history). Dad has no conditions and uses Hindi.
 
+## Deploy on Vercel (free Hobby plan)
+
+1. Import the GitHub repo and set **Root Directory = `my-app`**, since the app isn't at the repo root.
+2. Database: create a Neon (or Supabase) Postgres. Set `DATABASE_URL` to its **pooled** connection string and
+   `PG_POOL_MAX=5`.
+3. Environment variables: everything in `.env.example`, with a **new** `AUTH_SECRET`
+   (`npx auth secret`), plus `AUTH_TRUST_HOST=true`.
+4. Build command: `npx prisma migrate deploy && npm run build` (runs migrations on each deploy).
+5. In GitHub, add the repo secrets `APP_URL` (your Vercel URL) and `CRON_SECRET`. The workflow in
+   `.github/workflows/check-missed.yml` then runs the missed-dose job every 5 minutes.
+6. Optional demo data: `DATABASE_URL=<neon url> npm run db:seed` from your machine.
+
 ## Scripts
 
 | Script | What it does |
@@ -113,7 +125,9 @@ Voice errors carry `details.fallback = "browser"` so clients switch to basic voi
 ### Dose tracking (`lib/tracking`, `lib/jobs`)
 
 - A dose is **missed 30 minutes** after its time (or after its snooze ends).
-- `check-missed` job (every 5 min via `npm run cron`, Vercel Cron in `vercel.json`, or any scheduler):
+- `check-missed` job, every 5 minutes. Locally run `npm run cron`. On Vercel Hobby, crons are daily only, so
+  `vercel.json` runs it once a day as a backup and `.github/workflows/check-missed.yml` (repo root)
+  calls it every 5 minutes; set the repo secrets `APP_URL` and `CRON_SECRET`. Any other scheduler works too:
   1. marks overdue doses MISSED and creates one MISSED_DOSE alert per dose (unique per dose,
      so re-runs never duplicate). Doses older than 24 h are marked silently, so there's no alert storm after downtime;
   2. ends courses whose `endDate` passed;
