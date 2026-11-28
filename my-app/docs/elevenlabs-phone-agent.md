@@ -5,6 +5,7 @@ The phone line runs on an ElevenLabs agent. ElevenLabs answers and places the ca
 | Webhook | URL | Purpose |
 |---|---|---|
 | Conversation initiation | `POST /api/voice-agent/init` | Inbound calls. Tells the agent whether the number is registered (no names or health data). |
+| Tool `check_caller` | `POST /api/voice-agent/tools/check_caller` | Tells the agent whether the calling number is registered. Needed for SIP-trunk numbers such as Vobiz. |
 | Tool `verify_pin` | `POST /api/voice-agent/tools/verify_pin` | Checks the six digit profile PIN for this caller's number. |
 | Tool `register` | `POST /api/voice-agent/tools/register` | Registers a new number with a name and PIN. |
 | Tool `ask` | `POST /api/voice-agent/tools/ask` | Answers a question from the verified caller's own record. |
@@ -13,6 +14,26 @@ The phone line runs on an ElevenLabs agent. ElevenLabs answers and places the ca
 Every webhook must send the header `x-agent-secret` with the value of `ELEVENLABS_AGENT_SECRET`. Requests without it get `403`.
 
 Answers come from `lib/ivr/answers.ts`, the same fixed rules and database lookups the Twilio IVR used. The agent's LLM only runs the conversation and reads the `result` field aloud. It never sees records until a PIN is verified, and then only the answer to each question.
+
+## Twilio trial (free) mode: "register call"
+
+A Twilio trial uses a **shared** number that can't be imported into ElevenLabs. In this mode the app places calls with Twilio itself and asks ElevenLabs for the TwiML that connects the call to the agent, so no import is needed.
+
+1. Set these in Vercel / `.env`:
+   ```
+   ELEVENLABS_PHONE_PROVIDER="twilio_register"
+   APP_BASE_URL="https://your-app.vercel.app"   # no trailing slash
+   TWILIO_ACCOUNT_SID="AC…"
+   TWILIO_AUTH_TOKEN="…"
+   IVR_PHONE_NUMBER="+17372212163"              # your Twilio trial number
+   ```
+   plus `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `ELEVENLABS_AGENT_SECRET`, `AUTH_SECRET`. `ELEVENLABS_AGENT_PHONE_NUMBER_ID` is not needed.
+2. Skip "Import the Twilio number" and the initiation webhook (steps 2 and 4).
+3. Add a third dynamic variable `call_token` (placeholder: `none`), and give every tool a body parameter `call_token`, value type **Dynamic variable** → `call_token`. It tells the tools whose call it is.
+4. **Agent calls you (outbound):** sign in, open **Profile settings → Phone assistant → Call me now**. Twilio rings your verified mobile; answer and press a key after the trial message.
+5. **You call the agent (inbound, optional):** in Twilio **Try out Voice → Receive a call → Custom**, set the webhook to `https://your-app.vercel.app/api/voice-agent/twilio` (HTTP POST), if the trial allows a custom URL.
+
+Trial limits: calls go only to verified numbers, each call starts with Twilio's trial message, and minutes come from the free trial allowance.
 
 ## 1. Environment
 
@@ -32,6 +53,14 @@ Run `npm run db:deploy`, which adds the `AgentCall` table.
 In ElevenLabs, open **Agents → Phone Numbers → Import number → From Twilio**. Enter the number, your Twilio Account SID and Auth Token, then assign your agent. ElevenLabs rewrites the number's Twilio voice webhook, so the old `/api/ivr` Twilio route stops receiving calls. That's expected. To roll back, point the number back to `/api/ivr` in Twilio.
 
 Copy the phone number ID into `ELEVENLABS_AGENT_PHONE_NUMBER_ID`.
+
+### Using Vobiz (Indian numbers) instead of Twilio
+
+1. In the Vobiz console, buy an Indian number (DID) and create a SIP trunk. Note the trunk domain (`<id>.sip.vobiz.ai`), username and password.
+2. Inbound: in Vobiz, route the number's incoming calls to `sip.rtc.elevenlabs.io:5060` with transport **TCP**.
+3. In ElevenLabs, open **Channels → Telephony → Import number → From SIP trunk**. Enter the number in E.164 form (`+91…`), transport **TCP**, address = your trunk domain, and the trunk username and password. Assign **My Agent**.
+4. Set `ELEVENLABS_PHONE_PROVIDER="sip_trunk"` and `ELEVENLABS_AGENT_PHONE_NUMBER_ID` to the imported number's ID.
+5. Skip step 4 below (the initiation webhook is for Twilio). The `check_caller` tool does the same job.
 
 ## 3. Secret
 
@@ -53,7 +82,7 @@ Define these two in the agent, with the placeholder values used for dashboard te
 
 ## 6. Tools
 
-Add three **Webhook** tools, method `POST`, body type JSON. Each one gets:
+Add four **Webhook** tools, method `POST`, body type JSON. Each one gets:
 
 * Header `x-agent-secret` set to the secret `medcompanion_agent_secret`
 * Body parameter `conversation_id`, value type **Dynamic variable** → `system__conversation_id`
@@ -63,6 +92,7 @@ These two parameters must be bound to the system variables, not left for the LLM
 
 | Tool name | URL | LLM parameters (all strings, required unless noted) |
 |---|---|---|
+| `check_caller` | `…/api/voice-agent/tools/check_caller` | none (only the two bound parameters) |
 | `verify_pin` | `…/api/voice-agent/tools/verify_pin` | `pin`: "The six digits the caller entered or said, digits only." `profile_name` (optional): "Full profile name, only when caller_status is shared." |
 | `register` | `…/api/voice-agent/tools/register` | `name`: "Caller's full name." `pin`: "New six digit PIN, digits only." `pin_confirm`: "The PIN entered a second time, digits only." |
 | `ask` | `…/api/voice-agent/tools/ask` | `question`: "The caller's question, rewritten as one complete sentence that includes the condition or medicine name they mean." |
@@ -83,6 +113,7 @@ You are the Medical Companion phone assistant. You speak English, briefly and cl
 Call context: caller_status={{caller_status}}, call_reason={{call_reason}}.
 
 Opening:
+- At the start of every call, first call the check_caller tool and follow its result. It overrides caller_status below.
 - call_reason "checkin": say you are calling from Medical Companion as requested.
 - call_reason "missed_dose": say you are calling from Medical Companion about a medicine reminder. Give no medicine names before verification.
 - caller_status "unknown_number": ask them to call again from their registered mobile with caller ID on, then end the call.

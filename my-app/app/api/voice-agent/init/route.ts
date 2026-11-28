@@ -24,6 +24,6 @@ export async function POST(req: Request) {
   if (phone && conversationId) await openCall(conversationId, phone, "inbound");
   return NextResponse.json({
     type: "conversation_initiation_client_data",
-    dynamic_variables: { caller_status: await callerStatus(phone), call_reason: "inbound" },
+    dynamic_variables: { caller_status: await callerStatus(phone), call_reason: "inbound", call_token: "" },
   }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -14,6 +14,6 @@ export const POST = route<Ctx>(async (req, { params }) => {
   rateLimit(`agent-call:${userId}`, 3, 10 * 60_000);
   const owner = await db.user.findUniqueOrThrow({ where: { id: userId }, select: { phone: true } });
   if (!owner.phone) throw new ApiError(400, "NO_PHONE", "Add a mobile number to your account first.");
-  const call = await placeAgentCall(owner.phone, "checkin");
-  return NextResponse.json({ ok: true, conversationId: call.conversationId });
+  await placeAgentCall(owner.phone, "checkin");
+  return NextResponse.json({ ok: true });
 });

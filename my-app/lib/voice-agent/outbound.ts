@@ -2,36 +2,83 @@ import "server-only";
 import { ApiError } from "@/lib/errors";
 import { client } from "@/lib/voice/elevenlabs";
 import { callerStatus, openCall, type CallReason } from "@/lib/voice-agent/calls";
+import { sealPhone } from "@/lib/voice-agent/token";
+
+/**
+ * ELEVENLABS_PHONE_PROVIDER:
+ *  - "twilio_register": this app places the call with Twilio and connects it to the agent
+ *    (works with a Twilio trial number; needs TWILIO_*, IVR_PHONE_NUMBER, APP_BASE_URL);
+ *  - "twilio" (default): number imported into ElevenLabs natively;
+ *  - "sip_trunk": number imported into ElevenLabs via SIP trunk (e.g. Vobiz).
+ */
+const provider = () => process.env.ELEVENLABS_PHONE_PROVIDER ?? "twilio";
 
 export function outboundConfigured(): boolean {
-  return !!(process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_AGENT_ID &&
-    process.env.ELEVENLABS_AGENT_PHONE_NUMBER_ID && process.env.ELEVENLABS_AGENT_SECRET);
+  const base = !!(process.env.ELEVENLABS_API_KEY && process.env.ELEVENLABS_AGENT_ID && process.env.ELEVENLABS_AGENT_SECRET);
+  if (provider() === "twilio_register")
+    return base && !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN &&
+      process.env.IVR_PHONE_NUMBER && process.env.APP_BASE_URL && process.env.AUTH_SECRET);
+  return base && !!process.env.ELEVENLABS_AGENT_PHONE_NUMBER_ID;
+}
+
+const failed = () => new ApiError(502, "UPSTREAM_ERROR", "The call could not be started. Please try again.");
+
+/** Twilio dials the user; when they answer, Twilio requests /api/voice-agent/twilio, which hands the call to the agent. */
+async function placeViaTwilio(phone: string, reason: string) {
+  const sid = process.env.TWILIO_ACCOUNT_SID!;
+  const url = process.env.APP_BASE_URL!.replace(/\/$/, "") + "/api/voice-agent/twilio?reason=" + encodeURIComponent(reason);
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Calls.json`, {
+    method: "POST",
+    headers: { Authorization: "Basic " + Buffer.from(sid + ":" + process.env.TWILIO_AUTH_TOKEN).toString("base64") },
+    body: new URLSearchParams({ To: phone, From: process.env.IVR_PHONE_NUMBER!, Url: url, Method: "POST" }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) {
+    console.error("[voice-agent] Twilio call failed", res.status, (await res.text()).slice(0, 500));
+    throw failed();
+  }
+  const body = (await res.json()) as { sid?: string };
+  return { callSid: body.sid ?? null };
 }
 
 /**
- * Has the ElevenLabs agent ring `phone` (E.164) from the imported Twilio number.
- * The agent learns only the reason for the call; records still need the profile PIN.
+ * Has the agent ring `phone` (E.164). The agent learns only the reason for the call;
+ * records still need the profile PIN.
  */
 export async function placeAgentCall(phone: string, reason: Exclude<CallReason, "inbound">) {
   if (!outboundConfigured()) throw new ApiError(503, "CALLS_DISABLED", "Phone calls are not set up.");
+  if (provider() === "twilio_register") {
+    try {
+      return await placeViaTwilio(phone, reason);
+    } catch (err) {
+      if (err instanceof ApiError) throw err;
+      console.error("[voice-agent] Twilio call failed", err);
+      throw failed();
+    }
+  }
+  const request = {
+    agentId: process.env.ELEVENLABS_AGENT_ID!,
+    agentPhoneNumberId: process.env.ELEVENLABS_AGENT_PHONE_NUMBER_ID!,
+    toNumber: phone,
+    conversationInitiationClientData: {
+      dynamicVariables: { caller_status: await callerStatus(phone), call_reason: reason, call_token: await sealPhone(phone) },
+    },
+  };
+  const options = { timeoutInSeconds: 20, maxRetries: 0 };
   let res;
   try {
-    res = await client().conversationalAi.twilio.outboundCall({
-      agentId: process.env.ELEVENLABS_AGENT_ID!,
-      agentPhoneNumberId: process.env.ELEVENLABS_AGENT_PHONE_NUMBER_ID!,
-      toNumber: phone,
-      conversationInitiationClientData: {
-        dynamicVariables: { caller_status: await callerStatus(phone), call_reason: reason },
-      },
-    }, { timeoutInSeconds: 20, maxRetries: 0 });
+    const calls = client().conversationalAi;
+    res = provider() === "sip_trunk"
+      ? await calls.sipTrunk.outboundCall(request, options)
+      : await calls.twilio.outboundCall(request, options);
   } catch (err) {
     console.error("[voice-agent] outbound call failed", err);
-    throw new ApiError(502, "UPSTREAM_ERROR", "The call could not be started. Please try again.");
+    throw failed();
   }
   if (!res.success || !res.conversationId) {
     console.error("[voice-agent] outbound call rejected", res.message);
-    throw new ApiError(502, "UPSTREAM_ERROR", "The call could not be started. Please try again.");
+    throw failed();
   }
   await openCall(res.conversationId, phone, "outbound");
-  return { conversationId: res.conversationId, callSid: res.callSid ?? null };
+  return { conversationId: res.conversationId };
 }

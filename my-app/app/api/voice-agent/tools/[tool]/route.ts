@@ -4,17 +4,19 @@ import { db } from "@/lib/db";
 import { answerQuestion, normalize } from "@/lib/ivr/answers";
 import { pinFormat, verifyPin, version } from "@/lib/ivr/credentials";
 import { loadRecord } from "@/lib/ivr/records";
-import { authorized, markVerified, resolveCall } from "@/lib/voice-agent/calls";
+import { authorized, callerStatus, markVerified, resolveCall } from "@/lib/voice-agent/calls";
+import { unsealPhone } from "@/lib/voice-agent/token";
 
 export const runtime = "nodejs";
 
 /**
  * ElevenLabs server tools. The agent reads `result` aloud. conversation_id and caller_id must be
  * bound to {{system__conversation_id}} / {{system__caller_id}} in the tool config, not LLM-filled.
+ * call_token (bound to {{call_token}}) is set only when this app connected a Twilio call itself.
  * Answers come from fixed rules and database lookups (lib/ivr/answers), never from the agent's LLM.
  */
 type Ctx = { params: Promise<{ tool: string }> };
-type Body = Partial<Record<"conversation_id" | "caller_id" | "pin" | "pin_confirm" | "profile_name" | "name" | "question", unknown>>;
+type Body = Partial<Record<"conversation_id" | "caller_id" | "call_token" | "pin" | "pin_confirm" | "profile_name" | "name" | "question", unknown>>;
 
 const unavailable = "I could not open this profile. The caller can check the name and telephone PIN in profile settings, or try the PIN again.";
 const reply = (result: string, extra: Record<string, unknown> = {}) =>
@@ -35,11 +37,25 @@ export async function POST(req: Request, { params }: Ctx) {
   }
   const { tool } = await params;
   try {
-    const call = await resolveCall(text(body.conversation_id, 200), text(body.caller_id, 40));
+    const trusted = await unsealPhone(text(body.call_token, 2000));
+    const call = await resolveCall(text(body.conversation_id, 200), text(body.caller_id, 40), trusted);
     if (!call) return reply("This call has no usable caller ID or has expired. Ask the caller to call again from their registered number.");
     const { phone, conversationId } = call;
 
     switch (tool) {
+      // For SIP-trunk numbers (e.g. Vobiz) the initiation webhook may not run; the agent asks here instead.
+      case "check_caller": {
+        const status = await callerStatus(phone);
+        const next: Record<typeof status, string> = {
+          registered: "Registered caller. Ask for their six digit profile PIN, then call verify_pin.",
+          shared: "Several people share this number. Ask whose profile this is (full name as saved in the app), then their PIN, then call verify_pin with both.",
+          new: "This number is not registered. Offer to register: ask for their full name and a new six digit PIN twice, then call register.",
+          no_profile: "This number has an account but no profile. Ask them to add a profile and telephone PIN in the app, then end the call.",
+          unknown_number: "Ask them to call from their registered mobile with caller ID on, then end the call.",
+        };
+        return reply(next[status], { caller_status: status });
+      }
+
       case "verify_pin": {
         const profiles = await db.profile.findMany({ where: { owner: { phone } }, select: { id: true, name: true } });
         if (!profiles.length) return reply("No profile is registered on this number yet. Offer to register the caller.", { verified: false });

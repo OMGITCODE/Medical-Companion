@@ -43,9 +43,14 @@ export async function openCall(conversationId: string, phone: string, direction:
 }
 
 /** The live call for a tool request. Falls back to the inbound caller id when the init webhook did not record it. */
-export async function resolveCall(conversationId: string, callerId: string) {
+export async function resolveCall(conversationId: string, callerId: string, trustedPhone: string | null = null) {
   if (!conversationId) return null;
   let call = await db.agentCall.findUnique({ where: { conversationId } });
+  // A phone from a valid call token (this app placed or connected the call) wins over the caller id.
+  if (trustedPhone && call?.phone !== trustedPhone) {
+    await openCall(conversationId, trustedPhone, "outbound");
+    call = await db.agentCall.findUnique({ where: { conversationId } });
+  }
   if (!call) {
     // Browser tests (ElevenLabs "Test AI agent") have no caller id. For local testing only,
     // ELEVENLABS_TEST_CALLER_PHONE stands in for it. The PIN is still required. Never set it in production.

@@ -39,7 +39,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("ElevenLabs phone agent webhoo
 
   it("registers, verifies, answers only for the verified profile and conversation", async () => {
     const first = randomUUID();
-    expect((await start(first)).dynamic_variables).toEqual({ caller_status: "new", call_reason: "inbound" });
+    expect((await start(first)).dynamic_variables).toEqual({ caller_status: "new", call_reason: "inbound", call_token: "" });
     expect((await callTool("ask", { question: "List my medicines" }, first)).body.result).toContain("not verified");
     expect((await callTool("register", { name: "Asha", pin: "793461", pin_confirm: "793460" }, first)).body.registered).toBe(false);
     expect((await callTool("register", { name: "My name is Asha.", pin: "7 9 3 4 6 1", pin_confirm: "793461" }, first)).body.registered).toBe(true);
