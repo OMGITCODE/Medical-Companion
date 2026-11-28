@@ -179,8 +179,23 @@ export function judgeFoods(foods: Food[], conditions: string[], allergies: strin
   return parts.join(" ") + " This is general guidance, not a medical instruction.";
 }
 
+/** Built-in names for the conditions above (same as the DiseaseGuide rows), for callers without a DB lookup. */
+const CONDITIONS = [
+  { condition: "Diabetes", aliases: ["diabetes", "diabetic", "diabities", "type 1 diabetes", "type 2 diabetes", "blood sugar"] },
+  { condition: "High Cholesterol", aliases: ["high cholesterol", "cholesterol", "hypercholesterolemia", "high ldl"] },
+  { condition: "Hypertension", aliases: ["hypertension", "high blood pressure", "high bp", "bp"] },
+  { condition: "Heart Disease", aliases: ["heart disease", "heart problem", "heart condition", "coronary artery disease", "cardiac"] },
+  { condition: "Kidney Disease", aliases: ["kidney disease", "chronic kidney disease", "ckd", "kidney problem"] },
+  { condition: "Asthma", aliases: ["asthma", "asthmatic"] },
+  { condition: "Thyroid", aliases: ["thyroid", "hypothyroidism", "hyperthyroidism", "thyroid problem"] },
+];
+
 /** Lower-case condition names for the question: the ones the caller names, else the ones in their record. */
-export function conditionsFor(question: string, recordConditions: string[], guides: { condition: string; aliases: string[] }[]) {
+export function conditionsFor(
+  question: string,
+  recordConditions: string[],
+  guides: { condition: string; aliases: string[] }[] = CONDITIONS,
+) {
   const has = (text: string, a: string) => (" " + normalize(text) + " ").includes(" " + normalize(a) + " ");
   const named = guides.filter(g => g.aliases.some(a => has(question, a)));
   const source = named.length ? named : guides.filter(g => recordConditions.some(c => g.aliases.some(a => has(c, a))));

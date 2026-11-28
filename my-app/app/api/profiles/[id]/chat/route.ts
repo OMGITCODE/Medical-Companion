@@ -4,7 +4,7 @@ import { getAgent } from "@/lib/agent/runtime";
 import { ApiError, parseJson, requireUserId, route } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
 import { getOwnedProfile } from "@/lib/services/profiles";
-import { createThread, getThread } from "@/lib/services/threads";
+import { createThread, getThread, touchThread } from "@/lib/services/threads";
 import { chatRequestSchema } from "@/lib/validation/chat";
 
 export const runtime = "nodejs";
@@ -28,6 +28,7 @@ export const POST = route<Ctx>(async (req, { params }) => {
     ? await getThread(profile.id, body.threadId)
     : await createThread(profile.id, body.message, body.image !== undefined);
   const threadId = thread.langgraphThreadId;
+  if (body.threadId) await touchThread(thread.id);
   const graph = await getAgent();
 
   const pending = body.threadId ? await getPendingInterrupt(graph, threadId) : null;

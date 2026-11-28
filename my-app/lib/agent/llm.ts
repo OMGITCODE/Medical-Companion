@@ -106,12 +106,12 @@ export function createOpenAILLM(): AgentLLM {
       return out.precautions.slice(0, 8);
     },
 
-    async answer({ messages, profile, inputMode, safetyFlags, drugNotes, savedMemory }, config) {
+    async answer({ messages, profile, inputMode, safetyFlags, drugNotes, savedMemory, foodNotes }, config) {
       try {
         const res = await model("text", 0.2).invoke(
           [
             new SystemMessage(
-              `${systemPrompt(profile.language)}\n\n${answerPrompt(profile, inputMode, safetyFlags, drugNotes, savedMemory)}`,
+              `${systemPrompt(profile.language)}\n\n${answerPrompt(profile, inputMode, safetyFlags, drugNotes, savedMemory, foodNotes)}`,
             ),
             ...recent(messages, 10),
           ],

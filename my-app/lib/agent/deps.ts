@@ -46,6 +46,8 @@ export interface AgentLLM {
       safetyFlags: SafetyFlag[];
       drugNotes: string[];
       savedMemory?: SavedMemory;
+      /** Fixed-rule verdicts for foods named in the question (lib/ivr/food). */
+      foodNotes?: string | null;
     },
     config?: RunnableConfig,
   ): Promise<string>;

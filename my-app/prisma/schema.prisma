@@ -201,8 +201,11 @@ model ChatThread {
   langgraphThreadId String   @unique
   title             String
   createdAt         DateTime @default(now())
+  /// Last message sent in this conversation, from any device.
+  lastActiveAt      DateTime @default(now())
 
   @@index([profileId])
+  @@index([profileId, lastActiveAt])
 }
 
 // ---------------------------------------------------------------------------

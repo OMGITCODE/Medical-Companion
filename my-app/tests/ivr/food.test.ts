@@ -42,6 +42,11 @@ describe("food verdicts", () => {
     expect(judgeFoods(findKnownFoods("apple"), ["diabetes"], ["none"])).not.toContain("allergy");
   });
 
+  it("works for the chat without a database lookup (built-in condition names)", () => {
+    expect(conditionsFor("Can I eat apple?", ["asthma", "high cholesterol"])).toEqual(["high cholesterol", "asthma"]);
+    expect(conditionsFor("I have high BP, can I eat pickle?", [])).toEqual(["hypertension"]);
+  });
+
   it("uses a named condition over the record, and spots food questions", () => {
     expect(conditionsFor("I have diabetes, can I eat jalebi?", ["asthma"], guides)).toEqual(["diabetes"]);
     expect(conditionsFor("Can I eat jalebi?", ["asthma", "high cholesterol"], guides)).toEqual(["high cholesterol", "asthma"]);

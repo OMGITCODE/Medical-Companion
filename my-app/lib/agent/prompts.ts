@@ -104,6 +104,7 @@ export function answerPrompt(
   flags: SafetyFlag[],
   drugNotes: string[] = [],
   saved: SavedMemory = { readings: [], notes: [] },
+  foodNotes: string | null = null,
 ): string {
   const style =
     inputMode === "voice"
@@ -120,7 +121,12 @@ export function answerPrompt(
             ? "and never say it is safe, fine or no problem. The WARN / ASK_DOCTOR items are shown to the user right after your answer, so you don't need to repeat them word for word."
             : "and you may mention the INFO items briefly.",
         ].join("\n")
-      : "No safety rules were triggered. If the question is about a medicine or food you are not sure about, say so and suggest asking a doctor or pharmacist.";
+      : "No safety rules were triggered. For everyday food and drink questions, give a clear, practical answer for this person's recorded conditions: say whether it is a good choice, fine in a small portion, or best avoided, with one short reason. Suggest a doctor or pharmacist only when it truly depends on their treatment, not as the whole answer.";
+  const food = foodNotes
+    ? `
+Food check for this question (fixed rules from ${profile.name}'s recorded conditions). Give this verdict and reason in your own simple words; you may add one practical tip such as portion size:
+${foodNotes}`
+    : "";
   const notes = drugNotes.length > 0 ? `\nOfficial drug label excerpts (US FDA):\n${drugNotes.map((n) => `- ${n}`).join("\n")}` : "";
   const savedText =
     saved.readings.length + saved.notes.length > 0
@@ -138,6 +144,7 @@ export function answerPrompt(
     profileSummary(profile),
     "",
     flagText,
+    food,
     notes,
     savedText,
   ].join("\n");

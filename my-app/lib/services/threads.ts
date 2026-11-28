@@ -16,11 +16,17 @@ export async function createThread(profileId: string, firstMessage: string, hasI
   });
 }
 
+/** Marks a conversation as just used, so other devices open it next. */
+export async function touchThread(id: string): Promise<void> {
+  await db.chatThread.update({ where: { id }, data: { lastActiveAt: new Date() } });
+}
+
+/** Most recently used first. */
 export async function listThreads(profileId: string) {
   const rows = await db.chatThread.findMany({
     where: { profileId },
-    orderBy: { createdAt: "desc" },
+    orderBy: { lastActiveAt: "desc" },
     take: 50,
   });
-  return rows.map((t) => ({ threadId: t.langgraphThreadId, title: t.title, createdAt: t.createdAt }));
+  return rows.map((t) => ({ threadId: t.langgraphThreadId, title: t.title, createdAt: t.createdAt, lastActiveAt: t.lastActiveAt }));
 }

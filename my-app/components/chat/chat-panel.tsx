@@ -116,7 +116,8 @@ export function ChatPanel({
     [profile.id, storageKey],
   );
 
-  // Restore the last conversation for this profile.
+  // Restore the most recently used conversation for this profile, from any device (browser or phone app).
+  // Falls back to the one this device remembers if the list can't be loaded.
   useEffect(() => {
     let saved: string | null = null;
     try {
@@ -124,17 +125,28 @@ export function ChatPanel({
     } catch {
       /* storage unavailable */
     }
-    if (!saved) return;
-    loadThread(saved)
-      .then((ok) => {
-        if (!ok) {
-          try {
-            localStorage.removeItem(storageKey);
-          } catch {}
-        }
-      })
-      .catch(() => {});
-  }, [loadThread, storageKey]);
+    let cancelled = false;
+    (async () => {
+      let latest: string | null = null;
+      try {
+        const res = await fetch(`/api/profiles/${profile.id}/threads`);
+        if (res.ok) latest = ((await res.json()) as { threads: ThreadSummary[] }).threads[0]?.threadId ?? null;
+      } catch {
+        /* offline: use the saved one */
+      }
+      const pick = latest ?? saved;
+      if (!pick || cancelled) return;
+      const ok = await loadThread(pick);
+      if (!ok && pick === saved) {
+        try {
+          localStorage.removeItem(storageKey);
+        } catch {}
+      }
+    })().catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [loadThread, profile.id, storageKey]);
 
   const rememberThread = useCallback(
     (id: string) => {
