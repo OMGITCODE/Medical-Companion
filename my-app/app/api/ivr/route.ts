@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { normalizePhone } from "@/lib/validation/phone";
 import { answerQuestion, normalize } from "@/lib/ivr/answers";
 import { pinFormat, verifyPin, version } from "@/lib/ivr/credentials";
+import { loadRecord } from "@/lib/ivr/records";
 import { end, gather, seal, unseal, validSignature, type Step } from "@/lib/ivr/transport";
 
 export const runtime = "nodejs";
@@ -81,13 +82,7 @@ export async function POST(req: Request) {
       case "ask": {
         if (!speech) return retry(questionPrompt);
         if (/^(?:goodbye|bye|hang up|stop)[.!]?$/i.test(speech)) return end("Goodbye.");
-        const now = new Date();
-        const profile = await db.profile.findFirst({ where: { id: step.profileId, owner: { phone } },
-          select: { ivrCredential: { select: { hash: true } }, conditions: true, allergies: true, medications: {
-            where: { active: true, startDate: { lte: now }, OR: [{ endDate: null }, { endDate: { gte: now } }] },
-            select: { name: true, strength: true, genericName: true, indication: true, frequency: true, timesOfDay: true, foodRelation: true },
-            orderBy: { name: "asc" },
-          } } });
+        const profile = await loadRecord(step.profileId, phone);
         if (!profile?.ivrCredential || version(profile.ivrCredential.hash) !== step.version) return end(unavailable);
         const guides = await db.diseaseGuide.findMany();
         const spoken = normalize(speech);

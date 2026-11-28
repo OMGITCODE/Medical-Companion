@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { ApiError, route } from "@/lib/http";
 import { runCheckMissed } from "@/lib/jobs/check-missed";
+import { pruneCalls } from "@/lib/voice-agent/calls";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -23,7 +24,8 @@ async function handle(req: Request): Promise<Response> {
   assertCronSecret(req);
   const started = Date.now();
   const result = await runCheckMissed();
-  return NextResponse.json({ ok: true, ...result, tookMs: Date.now() - started });
+  const expiredCalls = await pruneCalls().catch(() => 0);
+  return NextResponse.json({ ok: true, ...result, expiredCalls, tookMs: Date.now() - started });
 }
 
 export const POST = route(handle);

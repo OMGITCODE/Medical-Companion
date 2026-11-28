@@ -5,7 +5,8 @@ import { voiceProvider } from "@/lib/voice/provider";
 
 /**
  * ElevenLabs Speech-to-Text and Text-to-Speech. The API key never leaves the server.
- * We do NOT use ElevenLabs Conversational AI: the LangGraph agent is the only brain.
+ * The in-app chat does not use ElevenLabs Agents: the LangGraph agent is its only brain.
+ * Phone calls do use an ElevenLabs agent (lib/voice-agent), answering from fixed record lookups.
  */
 
 export const VOICE_TIMEOUT_MS = 15_000;
@@ -22,7 +23,7 @@ export function assertElevenLabsEnabled(): void {
 
 const globalForEleven = globalThis as unknown as { eleven?: ElevenLabsClient };
 
-function client(): ElevenLabsClient {
+export function client(): ElevenLabsClient {
   globalForEleven.eleven ??= new ElevenLabsClient({ apiKey: process.env.ELEVENLABS_API_KEY, maxRetries: 1 });
   return globalForEleven.eleven;
 }

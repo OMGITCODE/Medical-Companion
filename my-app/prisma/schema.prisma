@@ -95,6 +95,20 @@ model IvrCredential {
   windowEnd DateTime?
 }
 
+/// One ElevenLabs agent phone call. The caller is identified only after a PIN check.
+model AgentCall {
+  conversationId String    @id
+  phone          String
+  direction      String
+  profileId      String?
+  /// Hash version of the PIN credential at verification; a PIN change ends access.
+  version        String?
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+
+  @@index([expiresAt])
+}
+
 model DiseaseGuide {
   condition String @id
   aliases   String[]

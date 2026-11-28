@@ -6,7 +6,11 @@ safety questions, dose tracking and voice.
 
 > Information only, not medical advice.
 
-## Incoming telephone calls
+## Phone agent (ElevenLabs)
+
+Inbound and outbound calls run on an ElevenLabs agent connected to the Twilio number. The app serves the agent's webhooks under `/api/voice-agent/*` and answers record questions with the same fixed rules as the IVR below. Setup steps, tool definitions and the system prompt are in [docs/elevenlabs-phone-agent.md](docs/elevenlabs-phone-agent.md).
+
+## Incoming telephone calls (legacy Twilio IVR)
 
 The English voice line uses Twilio Programmable Voice. It asks for speech directly. Keypad entry is only for the six digit profile PIN.
 
