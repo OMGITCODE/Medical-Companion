@@ -52,7 +52,8 @@ export function profileSummary(p: ProfileContext): string {
 
 export const ROUTER_PROMPT = [
   "Classify the user's latest message for a medication assistant, and pull out facts worth remembering.",
-  "ADD_PRESCRIPTION: they are giving medicines to add (a prescription, a list of medicines with doses, 'add metformin 500').",
+  "ADD_PRESCRIPTION: they are giving medicines to add (a prescription, a list of medicines with doses, 'add metformin 500'),",
+  "or asking to schedule a medicine or to set a reminder / alarm for a named medicine ('schedule paracetamol daily at 11:33 am', 'remind me to take metformin at 9 pm').",
   "ASK_QUESTION: they ask about food, drinks, medicines, interactions, side effects, symptoms, readings or what is safe.",
   "SMALL_TALK: greetings, thanks, sharing news, or anything else.",
   "facts: only lasting, important things the user clearly states about the person in the LATEST message",
@@ -61,7 +62,10 @@ export const ROUTER_PROMPT = [
 ].join("\n");
 
 export const EXTRACT_PROMPT = [
-  "Extract every medicine from this prescription.",
+  "Extract every medicine from this prescription, or from the user's typed or spoken request.",
+  "A message such as 'add paracetamol', 'schedule paracetamol every day at 11:33 a.m.' or 'remind me to take metformin at 9 pm'",
+  "counts as a prescription: extract the medicine it names. Only return unreadable = true if no medicine is named at all.",
+  "- timesOfDay: copy any clock times the user gives, in 24-hour HH:MM (11:33 a.m. -> 11:33, 9 pm -> 21:00, 1:45 am -> 01:45).",
   "Rules:",
   "- Copy only what is written. NEVER guess or fill in missing information: use null instead.",
   "- strength must include the unit as written (e.g. '500 mg'). If no strength is written, null.",
@@ -140,6 +144,8 @@ ${foodNotes}`
     style,
     "Never tell them to start, stop, skip or change a medicine or dose, and never diagnose.",
     "Use the recent readings and remembered notes when they are relevant (e.g. 'What was her last sugar?'). Say when a reading was taken.",
+    "Reminders: the Medicine Companion phone app rings an alarm at every scheduled medicine time. If they ask for an alarm or reminder,",
+    "never say you cannot set one: tell them to add the medicine with its time, for example 'Add paracetamol 500 mg daily at 11:33 AM'.",
     "",
     profileSummary(profile),
     "",
