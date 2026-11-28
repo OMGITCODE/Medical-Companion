@@ -1,5 +1,8 @@
 "use server";
 
+import bcrypt from "bcryptjs";
+import { db } from "@/lib/db";
+import { pinFormat } from "@/lib/ivr/credentials";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { ApiError } from "@/lib/errors";
@@ -59,6 +62,17 @@ export async function updateProfileAction(
   revalidatePath("/dashboard");
   revalidatePath(`/profiles/${profileId}`, "layout");
   return { ok: true };
+}
+
+export async function setTelephonePin(profileId: string, _previous: string, fd: FormData) {
+  const user = await requireSessionUser();
+  const pin = formString(fd, "pin");
+  if (!pinFormat.test(pin)) return "Enter exactly six digits.";
+  const hash = await bcrypt.hash(pin, 12);
+  await db.profile.update({ where: { id: profileId, ownerId: user.id }, data: {
+    ivrCredential: { upsert: { create: { hash }, update: { hash, failures: 0, windowEnd: null } } },
+  } });
+  return "Telephone PIN saved.";
 }
 
 export async function deleteProfileAction(profileId: string): Promise<void> {

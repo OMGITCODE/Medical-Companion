@@ -1,9 +1,10 @@
 import bcrypt from "bcryptjs";
+import { verifyPin } from "@/lib/ivr/credentials";
 import { db } from "@/lib/db";
 import { ApiError } from "@/lib/errors";
 import type { SignupInput } from "@/lib/validation/auth";
 
-export type PublicUser = { id: string; name: string; email: string; phone: string | null };
+export type PublicUser = { id: string; name: string; email: string | null; phone: string | null };
 
 const PUBLIC_FIELDS = { id: true, name: true, email: true, phone: true } as const;
 
@@ -11,15 +12,25 @@ const PUBLIC_FIELDS = { id: true, name: true, email: true, phone: true } as cons
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 10);
 
 export async function createUser(input: SignupInput): Promise<PublicUser> {
-  const existing = await db.user.findFirst({
-    where: { OR: [{ email: input.email }, { phone: input.phone }] },
-    select: { email: true },
-  });
-  if (existing?.email === input.email) {
+  const [existingEmail, existing] = await Promise.all([
+    db.user.findUnique({ where: { email: input.email }, select: { id: true } }),
+    db.user.findUnique({ where: { phone: input.phone },
+      select: { id: true, email: true, phone: true, profiles: { select: { id: true }, take: 2 } } }),
+  ]);
+  if (existingEmail) {
     throw new ApiError(409, "EMAIL_TAKEN", "An account with this email already exists.");
   }
+  if (existing?.email === null && existing.phone === input.phone && input.telephonePin && existing.profiles.length === 1) {
+    const profileId = existing.profiles[0].id;
+    if (await verifyPin(input.phone, profileId, input.telephonePin)) {
+      // Only the original phone-only account can be linked, once.
+      const linked = await db.user.updateMany({ where: { id: existing.id, phone: input.phone, email: null, passwordHash: null },
+        data: { email: input.email, passwordHash: await bcrypt.hash(input.password, 10), name: input.name } });
+      if (linked.count) return db.user.findUniqueOrThrow({ where: { id: existing.id }, select: PUBLIC_FIELDS });
+    }
+  }
   if (existing) {
-    throw new ApiError(409, "PHONE_TAKEN", "An account with this mobile number already exists.");
+    throw new ApiError(409, "PHONE_TAKEN", "This number is registered. For a telephone-only account, enter its PIN. Otherwise sign in.");
   }
   return db.user.create({
     data: {
@@ -39,6 +50,6 @@ export async function userExists(id: string): Promise<boolean> {
 export async function verifyCredentials(email: string, password: string): Promise<PublicUser | null> {
   const user = await db.user.findUnique({ where: { email: email.toLowerCase() } });
   const ok = await bcrypt.compare(password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || !ok) return null;
+  if (!user?.passwordHash || !ok) return null;
   return { id: user.id, name: user.name, email: user.email, phone: user.phone };
 }

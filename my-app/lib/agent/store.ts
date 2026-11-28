@@ -105,6 +105,7 @@ export const prismaAgentStore: AgentStore = {
             endDate,
             pillsRemaining: med.pillsRemaining,
             notes: med.notes,
+            indication: med.indication,
           },
           select: { id: true, name: true },
         });

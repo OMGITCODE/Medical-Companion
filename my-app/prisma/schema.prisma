@@ -49,10 +49,10 @@ enum AlertType {
 model User {
   id           String    @id @default(cuid())
   name         String
-  email        String    @unique
+  email        String?   @unique
   /// E.164, e.g. "+919876543210". Nullable only for accounts created before it was required.
   phone        String?   @unique
-  passwordHash String
+  passwordHash String?
   createdAt    DateTime  @default(now())
   profiles     Profile[]
 }
@@ -82,8 +82,24 @@ model Profile {
   chatThreads      ChatThread[]
   readings         HealthReading[]
   memoryNotes      MemoryNote[]
+  ivrCredential    IvrCredential?
 
   @@index([ownerId])
+}
+
+model IvrCredential {
+  profileId String @id
+  profile   Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  hash      String
+  failures  Int @default(0)
+  windowEnd DateTime?
+}
+
+model DiseaseGuide {
+  condition String @id
+  aliases   String[]
+  diet      String
+  source    String
 }
 
 model Medication {
@@ -91,6 +107,7 @@ model Medication {
   profileId       String
   profile         Profile        @relation(fields: [profileId], references: [id], onDelete: Cascade)
   name            String
+  indication      String?
   genericName     String?
   strength        String
   form            MedicationForm @default(TABLET)

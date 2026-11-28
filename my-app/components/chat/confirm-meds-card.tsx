@@ -17,6 +17,7 @@ const FOOD_OPTIONS: { value: ConfirmedMed["foodRelation"]; label: string }[] = [
 
 type Row = {
   name: string;
+  indication: string;
   strength: string;
   frequency: string;
   foodRelation: ConfirmedMed["foodRelation"] | "";
@@ -29,6 +30,7 @@ type Row = {
 function toRow(m: ExtractedMed): Row {
   return {
     name: m.name,
+    indication: "",
     strength: m.strength ?? "",
     frequency: m.timesOfDay?.length ? m.timesOfDay.join(", ") : (m.frequency ?? ""),
     foodRelation: m.foodRelation ?? "",
@@ -57,6 +59,7 @@ function toConfirmed(r: Row): ConfirmedMed {
   return {
     name: r.name.trim(),
     genericName: r.src.genericName,
+    indication: r.indication.trim() || undefined,
     strength: r.strength.trim(),
     form: r.src.form ?? "TABLET",
     frequency: explicitTimes ? `at ${explicitTimes.join(", ")}` : r.frequency.trim(),
@@ -118,6 +121,10 @@ export function ConfirmMedsCard({
           <div key={i} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2 lg:grid-cols-3">
             <Labeled label="Medicine" error={tried ? problems[i].name : undefined}>
               <Input className={cell} value={r.name} onChange={(e) => set(i, { name: e.target.value })} />
+            </Labeled>
+            <Labeled label="Prescribed for (if known)">
+              <Input className={cell} value={r.indication} maxLength={120}
+                onChange={(e) => set(i, { indication: e.target.value })} />
             </Labeled>
             <Labeled label="Dose" error={tried ? problems[i].strength : undefined}>
               <Input

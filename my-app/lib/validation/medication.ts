@@ -14,6 +14,7 @@ export const medicationCreateSchema = z
 export const medicationUpdateSchema = z
   .object({
     id: z.string().min(1),
+    indication: medicationFields.indication.nullable(),
     name: medicationFields.name.optional(),
     genericName: medicationFields.genericName.optional(),
     strength: medicationFields.strength.optional(),

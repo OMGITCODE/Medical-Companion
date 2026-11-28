@@ -58,6 +58,7 @@ export async function createMedication(profile: ProfileRef, input: MedicationCre
       profileId: profile.id,
       name: input.name,
       genericName: input.genericName,
+      indication: input.indication,
       strength: entry.strength,
       form: entry.form,
       frequency: entry.frequencyLabel,
@@ -129,6 +130,7 @@ export async function updateMedication(profile: ProfileRef, input: MedicationUpd
     data: {
       name: input.name,
       genericName: input.genericName,
+      indication: input.indication,
       strength: input.strength,
       form: input.form,
       foodRelation: input.foodRelation,

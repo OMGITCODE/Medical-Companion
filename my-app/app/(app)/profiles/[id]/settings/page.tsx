@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { IvrPinForm } from "@/components/ivr-pin-form";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { DeleteProfileButton } from "@/components/delete-profile-button";
@@ -32,6 +33,7 @@ export default async function ProfileSettingsPage({
         defaults={profile}
         submitLabel="Save changes"
       />
+      <IvrPinForm profileId={profile.id} />
       <section className="mt-6 flex flex-col gap-3 rounded-lg border border-destructive/40 p-5">
         <h2 className="text-xl font-semibold">Delete this profile</h2>
         <p className="text-base text-muted-foreground">

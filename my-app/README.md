@@ -6,6 +6,31 @@ safety questions, dose tracking and voice.
 
 > Information only, not medical advice.
 
+## Incoming telephone calls
+
+The English voice line uses Twilio Programmable Voice. It asks for speech directly. Keypad entry is only for the six digit profile PIN.
+
+1. Apply the database migration with `npm run db:deploy` and regenerate the client with `npx prisma generate`.
+2. Set `AUTH_SECRET`, `DATABASE_URL`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `IVR_PHONE_NUMBER` (the Twilio number in E.164 format), and `IVR_WEBHOOK_URL` (the exact public HTTPS URL ending in `/api/ivr`, without a query string). Deploy the app where Twilio can reach it.
+3. In the Twilio number's voice configuration, set **A call comes in** to **Webhook**, paste that URL, and select **HTTP POST**. The app validates Twilio's signature using the configured public URL. Review Twilio's request logging and retention settings for spoken health questions and keypad input.
+4. For an existing account, set a PIN in each person's **Profile settings → Telephone PIN**. Give profiles on a shared number distinct full names. After five unsuccessful PIN guesses within fifteen minutes, verification pauses for the remainder of that window.
+
+Call from the number saved on the account. If several people share it, say the full profile name, then enter that person's PIN. A new caller can register by giving a name and entering a PIN twice. Later, **Sign up → Already registered by telephone?** links the same profile to an email and password using the registered number and PIN.
+
+### Restarting the local Dev Tunnel setup
+
+This checkout can run the first call using its local `.env` and a persistent development database under `.local-ivr/postgres`. From `my-app`, start the database in one terminal:
+
+```sh
+node node_modules/@electric-sql/pglite-socket/dist/scripts/server.js --db=./.local-ivr/postgres --port=59473 --host=127.0.0.1 --max-connections=5
+```
+
+In a second terminal, start the built app with `node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3000`. Run `node node_modules/next/dist/bin/next build` first when the source has changed. Restart the app after editing `.env`. Keep the Microsoft Dev Tunnel for port 3000 running on the same computer and allow anonymous access so Twilio can send its signed POST requests.
+
+Try “What are my medicines?”, “What are my allergies?”, or “I have diabetes. What foods should I avoid?” Caller statements do not update diagnoses. Personal medication answers use current, active prescriptions. When asking which medicine is prescribed for a particular condition, the medication's optional `indication` field must identify that condition. Enter it in **Prescribed for (if known)** when confirming a prescription, or set it through the medication API. Older prescriptions without an indication can still be read in a general medication list.
+
+The migration includes general dietary guidance for diabetes (NIDDK) and hypertension (NHLBI DASH). Additional condition-specific food guidance belongs in the `DiseaseGuide` table with aliases and a source. The telephone handler uses fixed responses and database lookups. It cannot select new treatments or generate an answer to an unrelated question.
+
 ## Stack
 
 Next.js 15 (App Router) · Tailwind 4 + shadcn/ui · Prisma 7 + PostgreSQL · Auth.js v5

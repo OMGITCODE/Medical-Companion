@@ -86,6 +86,14 @@ export function AuthForm({
               />
             </FormField>
           ) : null}
+          {mode === "signup" && (
+            <details>
+              <summary>Already registered by telephone?</summary>
+              <FormField id="telephonePin" label="Telephone PIN" error={fe.telephonePin}>
+                <Input id="telephonePin" name="telephonePin" type="password" inputMode="numeric" maxLength={6} autoComplete="off" />
+              </FormField>
+            </details>
+          )}
           <FormField
             id="password"
             label="Password"

@@ -114,6 +114,7 @@ export type ExtractedMed = z.infer<typeof extractedMedSchema>;
 
 /** Fields of a medicine as the caregiver confirms or edits it. Shared with the medications API. */
 export const medicationFields = {
+  indication: z.string().trim().min(1).max(120).optional(),
   name: z.string().trim().min(1).max(100),
   genericName: z.string().trim().max(100).nullable(),
   strength: z.string().trim().min(1, "Dose is required").max(50),

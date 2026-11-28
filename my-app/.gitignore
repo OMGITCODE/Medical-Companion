@@ -45,3 +45,6 @@ next-env.d.ts
 
 # prisma client
 /lib/generated/
+
+# Local telephone development database
+/.local-ivr/

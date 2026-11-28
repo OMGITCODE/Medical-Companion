@@ -34,6 +34,7 @@ export async function signupAction(_prev: FormState, fd: FormData): Promise<Form
     name: formString(fd, "name"),
     email: formString(fd, "email"),
     phone: formString(fd, "phone"),
+    telephonePin: formString(fd, "telephonePin") || undefined,
     password: formString(fd, "password"),
   });
   if (!parsed.success) return { fieldErrors: zodFieldErrors(parsed.error) };
