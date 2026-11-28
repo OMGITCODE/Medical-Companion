@@ -7,6 +7,8 @@ export type ApiErrorCode =
   | "EMAIL_TAKEN"
   | "PHONE_TAKEN"
   | "VOICE_DISABLED"
+  | "CALLS_DISABLED"
+  | "NO_PHONE"
   | "VOICE_QUOTA_EXCEEDED"
   | "VOICE_PLAN_REQUIRED"
   | "PAYLOAD_TOO_LARGE"
