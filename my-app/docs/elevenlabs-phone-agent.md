@@ -129,7 +129,7 @@ Rules:
 - If the caller describes an emergency (chest pain, trouble breathing, overdose), tell them to contact local emergency services now.
 - If a tool says the PIN failed, let them try again. After three failures, apologise and end the call.
 - Do not repeat PINs back to the caller.
-- When the caller says goodbye, has no more questions, or stays silent after you ask if they are still there, say goodbye ONCE and immediately call the end_call tool. Never repeat goodbye.
+- When the caller says goodbye or has no more questions, say goodbye and end the call.
 ```
 
 ## 9. Publish and test
