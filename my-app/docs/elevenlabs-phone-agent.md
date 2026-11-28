@@ -107,6 +107,19 @@ Publish or deploy the agent so the phone number uses the latest version. Then:
 1. Call the Twilio number from a registered mobile. You should hear the PIN prompt.
 2. In the app, open **Profile settings → Phone assistant → Call me now** for an outbound call. The button appears only when all four environment variables are set.
 
+## Testing for free, without a phone number
+
+You can talk to the agent in the browser with your microphone. This needs no Twilio number and runs the same tools and PIN check.
+
+1. In `.env`, set `ELEVENLABS_AGENT_SECRET` and set `ELEVENLABS_TEST_CALLER_PHONE` to the mobile number saved on your account (for example `+919876543210`). Browser tests have no caller ID, so the app uses this number instead. **Never set it in production**, because every caller without a caller ID would be treated as that number. The PIN is still required.
+2. Make sure that profile has a telephone PIN (**Profile settings → Telephone PIN**).
+3. Run the app and expose port 3000 with a free tunnel (Microsoft Dev Tunnels, as in the README, or `ngrok http 3000`). Use the tunnel's HTTPS address in the three tool URLs from step 6.
+4. Do steps 3, 5, 6 and 8 above. Skip importing a number (step 2) and the initiation webhook (step 4); browser tests don't call it.
+5. In step 5, set the placeholder values to `caller_status = registered` and `call_reason = inbound`. Use `shared` if your account has several profiles.
+6. On the agent page, click **Test AI agent** (or **Call AI agent**), allow the microphone, say your PIN when asked, then ask "What are my medicines?".
+
+You can check each tool request in the agent's **Conversations** history and in the app's terminal.
+
 ## Privacy
 
 The PIN and the caller's questions pass through ElevenLabs (speech recognition, LLM, transcripts) and Twilio. Review conversation retention in the agent's **Advanced → Privacy** settings, and turn off audio recording if you don't need it.

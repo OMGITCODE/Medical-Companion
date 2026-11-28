@@ -47,7 +47,10 @@ export async function resolveCall(conversationId: string, callerId: string) {
   if (!conversationId) return null;
   let call = await db.agentCall.findUnique({ where: { conversationId } });
   if (!call) {
-    const phone = normalizePhone(callerId);
+    // Browser tests (ElevenLabs "Test AI agent") have no caller id. For local testing only,
+    // ELEVENLABS_TEST_CALLER_PHONE stands in for it. The PIN is still required. Never set it in production.
+    const test = process.env.ELEVENLABS_TEST_CALLER_PHONE;
+    const phone = normalizePhone(callerId) ?? (test ? normalizePhone(test) : null);
     if (!phone) return null;
     await openCall(conversationId, phone, "inbound");
     call = await db.agentCall.findUnique({ where: { conversationId } });
