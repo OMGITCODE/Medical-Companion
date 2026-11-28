@@ -112,6 +112,23 @@ const RULES: Record<string, Partial<Record<Trait, Rule>>> = {
     whole_fruit: ["good", "fruit is heart friendly"], vegetable: ["good", "vegetables are heart friendly"],
     whole_grain: ["good", "whole grains are heart friendly"], legume: ["good", "pulses are heart friendly"], fish: ["good", "fish has healthy fats"],
   },
+  "typhoid": {
+    deep_fried: ["avoid", "fried food is hard to digest during typhoid"],
+    processed_meat: ["avoid", "it is heavy and a common source of infection"],
+    saturated_fat: ["limit", "rich, fatty food is hard to digest while recovering"],
+    vegetable: ["ok", "eat vegetables well cooked; avoid raw salads from outside"],
+    whole_fruit: ["ok", "washed, peeled fruit is fine"],
+    lean_protein: ["good", "soft protein like eggs, curd or dal helps recovery"], legume: ["good", "well-cooked dal is easy to digest"],
+    refined_carbs: ["ok", "soft rice, khichdi or idli are easy to digest"],
+    alcohol: ["avoid", "alcohol slows recovery"],
+  },
+  "jaundice": {
+    deep_fried: ["avoid", "fried, oily food strains the liver"], alcohol: ["avoid", "alcohol harms the liver"],
+    processed_meat: ["avoid", "processed meat is fatty and salty"], saturated_fat: ["limit", "rich, fatty food strains the liver"],
+    full_fat_dairy: ["limit", "full-fat dairy is heavy on the liver"], added_sugar: ["limit", "keep sweets small"],
+    whole_fruit: ["good", "fruit is light and easy to digest"], vegetable: ["good", "cooked vegetables are easy on the liver"],
+    whole_grain: ["good", "whole grains are a light, healthy choice"], legume: ["good", "dal is a light source of protein"],
+  },
   "kidney disease": {
     high_salt: ["avoid", "salt is hard on the kidneys and raises blood pressure"], processed_meat: ["avoid", "processed meat is very salty"],
     high_potassium: ["ask", "it is high in potassium, which some kidney patients must limit"],
@@ -188,6 +205,8 @@ const CONDITIONS = [
   { condition: "Kidney Disease", aliases: ["kidney disease", "chronic kidney disease", "ckd", "kidney problem"] },
   { condition: "Asthma", aliases: ["asthma", "asthmatic"] },
   { condition: "Thyroid", aliases: ["thyroid", "hypothyroidism", "hyperthyroidism", "thyroid problem"] },
+  { condition: "Typhoid", aliases: ["typhoid", "typhoid fever", "enteric fever"] },
+  { condition: "Jaundice", aliases: ["jaundice", "hepatitis", "liver problem"] },
 ];
 
 /** Lower-case condition names for the question: the ones the caller names, else the ones in their record. */
@@ -197,9 +216,14 @@ export function conditionsFor(
   guides: { condition: string; aliases: string[] }[] = CONDITIONS,
 ) {
   const has = (text: string, a: string) => (" " + normalize(text) + " ").includes(" " + normalize(a) + " ");
-  const named = guides.filter(g => g.aliases.some(a => has(question, a)));
-  const source = named.length ? named : guides.filter(g => recordConditions.some(c => g.aliases.some(a => has(c, a))));
-  return source.map(g => g.condition.toLowerCase());
+  // Rules exist for these names; the database guides may not cover every condition, so add the built-in list.
+  const all = [...guides, ...CONDITIONS.filter(c => !guides.some(g => g.condition.toLowerCase() === c.condition.toLowerCase()))];
+  const named = all.filter(g => g.aliases.some(a => has(question, a)));
+  if (named.length) return named.map(g => g.condition.toLowerCase());
+  const known = all.filter(g => recordConditions.some(c => g.aliases.some(a => has(c, a)))).map(g => g.condition.toLowerCase());
+  // Recorded conditions with no rules are still listed, so the answer never says "no conditions".
+  const other = recordConditions.map(c => normalize(c)).filter(c => c && !all.some(g => g.aliases.some(a => has(c, a))));
+  return [...known, ...other];
 }
 
 /** Matches "can I eat / should I have / is X ok" style questions. ("take" is left to medicine questions.) */

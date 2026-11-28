@@ -6,6 +6,7 @@ import { pinFormat, verifyPin, version } from "@/lib/ivr/credentials";
 import { loadRecord } from "@/lib/ivr/records";
 import { conditionsFor, findKnownFoods, isFoodQuestion, judgeFoods } from "@/lib/ivr/food";
 import { classifyFoods } from "@/lib/ivr/food-classify";
+import { phoneAnswer } from "@/lib/ivr/phone-answer";
 import { authorized, callerStatus, markVerified, resolveCall } from "@/lib/voice-agent/calls";
 import { unsealPhone } from "@/lib/voice-agent/token";
 
@@ -118,13 +119,16 @@ export async function POST(req: Request, { params }: Ctx) {
         const safety = /^(For a possible emergency|For changes to treatment|Ask your clinician or pharmacist)/.test(general);
         const aboutMedicine = /(medicine|medicines|medication|tablet|tablets|pill|pills|dose|prescription)/i.test(question) ||
           record.medications.some(m => [m.name, m.genericName].some(n => n && normalize(question).includes(normalize(n))));
-        if (!safety && !aboutMedicine && isFoodQuestion(question)) {
+        if (safety) return reply(general);
+        let foodCheck: string | null = null;
+        if (!aboutMedicine && isFoodQuestion(question)) {
           const known = findKnownFoods(question);
           const foods = known.length ? known : await classifyFoods(question);
-          const verdict = judgeFoods(foods, conditionsFor(question, record.conditions, guides), record.allergies);
-          if (verdict) return reply(verdict);
+          foodCheck = judgeFoods(foods, conditionsFor(question, record.conditions, guides), record.allergies);
         }
-        return reply(general);
+        // A natural answer from this caller's record (and the fixed food verdict); fixed answers are the fallback.
+        const spoken = await phoneAnswer(question, record, foodCheck);
+        return reply(spoken ?? foodCheck ?? general);
       }
 
       default:
