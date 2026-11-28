@@ -72,6 +72,18 @@ npm run dev                   # http://localhost:3000
 Demo login: `demo@medcompanion.test` / `demo1234`. Mom has diabetes + hypertension and takes
 Metformin and Amlodipine (with 7 days of dose history). Dad has no conditions and uses Hindi.
 
+## Deploy on Vercel (free Hobby plan)
+
+1. Import the GitHub repo and set **Root Directory = `my-app`**, since the app isn't at the repo root.
+2. Database: create a Neon (or Supabase) Postgres. Set `DATABASE_URL` to its **pooled** connection string and
+   `PG_POOL_MAX=5`.
+3. Environment variables: everything in `.env.example`, with a **new** `AUTH_SECRET`
+   (`npx auth secret`), plus `AUTH_TRUST_HOST=true`.
+4. Build command: `npx prisma migrate deploy && npm run build` (runs migrations on each deploy).
+5. In GitHub, add the repo secrets `APP_URL` (your Vercel URL) and `CRON_SECRET`. The workflow in
+   `.github/workflows/check-missed.yml` then runs the missed-dose job every 5 minutes.
+6. Optional demo data: `DATABASE_URL=<neon url> npm run db:seed` from your machine.
+
 ## Scripts
 
 | Script | What it does |
@@ -138,7 +150,9 @@ Voice errors carry `details.fallback = "browser"` so clients switch to basic voi
 ### Dose tracking (`lib/tracking`, `lib/jobs`)
 
 - A dose is **missed 30 minutes** after its time (or after its snooze ends).
-- `check-missed` job (every 5 min via `npm run cron`, Vercel Cron in `vercel.json`, or any scheduler):
+- `check-missed` job, every 5 minutes. Locally run `npm run cron`. On Vercel Hobby, crons are daily only, so
+  `vercel.json` runs it once a day as a backup and `.github/workflows/check-missed.yml` (repo root)
+  calls it every 5 minutes; set the repo secrets `APP_URL` and `CRON_SECRET`. Any other scheduler works too:
   1. marks overdue doses MISSED and creates one MISSED_DOSE alert per dose (unique per dose,
      so re-runs never duplicate). Doses older than 24 h are marked silently, so there's no alert storm after downtime;
   2. ends courses whose `endDate` passed;
@@ -152,6 +166,35 @@ Without `since`: profiles, all medicines, doses from 7 days back to 7 days ahead
 30 days of alerts. With `since` (ISO or epoch ms): only rows changed after it. `profileIds` is always
 the full list, so the app can drop deleted profiles. Medicines are never hard-deleted, only
 `active: false`. Use the response's `serverTime` as the next `since`.
+
+## Long-term memory (`lib/memory`, node `memorize`)
+
+Each profile keeps **readings** (`HealthReading`) and **notes** (`MemoryNote`) across conversations.
+They are given to the assistant on every turn, so "What was her last BP?" works in any chat.
+
+- **Readings come from plain code, not the LLM.** "fasting sugar was 182 this morning",
+  "BP 150/95", "sugar 7.8 mmol", "pulse 88", "SpO2 94%", "weight 62 kg", "temp 101 F",
+  "शुगर 180 आई" are all parsed in `lib/memory/readings.ts`. It handles units (mmol→mg/dL,
+  lb→kg, °C→°F), sugar context (fasting / after meal / bedtime) and "yesterday".
+  Hypothetical questions ("Is 180 high?") are checked but not saved; food amounts
+  ("sugar 100 g") are never read as blood sugar.
+- **Range checks** (`lib/safety/vitals.ts`) use general guideline ranges:
+  - sugar: low below 70, fasting target 80–130, under 180 after meals, very high above 250 / 400
+  - BP: 140/90 high, 180/120 urgent with emergency signs, low below 90/60
+  - also SpO2, pulse and fever
+
+  Results go through the same flag + guardrail system and always say the doctor may set different targets.
+- **Notes:** the router's existing LLM call also returns important stated facts (a fall, a hospital
+  visit, a doctor's instruction, a new allergy, a preference). Notes it already has are skipped.
+- **UI:** "Saved: …" chips under the reply, and a *Health memory* card with last values, reading history and
+  notes. Everything can be deleted, and notes can be added by hand.
+- **API:**
+  - `GET /api/profiles/[id]/memory` returns `{ latest, readings, notes }`
+  - `POST` with `{ type: "reading", reading }` (manual or device) or `{ type: "note", note }`
+  - `DELETE …/memory/readings/[id]` or `…/memory/notes/[id]`
+  - also included in `/api/sync`
+- **Chat history:** the *History* button lists past conversations; open one to continue it, or delete it
+  (its checkpoints are removed too). The last conversation reopens automatically.
 
 ## Voice (`lib/voice`, `hooks/use-voice.ts`)
 
@@ -256,6 +299,7 @@ lib/agent/         graph, state, prompts, nodes/, LLM + Prisma adapters, SSE run
 lib/schedule/      frequency parser, buildSchedule, timezone helpers
 lib/safety/        quantity parser, rules engine + lexicon, OpenFDA client, guardrail
 lib/tracking/      adherence math, missed / refill wording
+lib/memory/        vital-sign readings parser (long-term memory)
 lib/jobs/          check-missed job
 lib/voice/         ElevenLabs client, speech sanitizer, browser Web Speech fallback
 lib/notify.ts      sendPush() interface (console stub; FCM later)

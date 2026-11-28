@@ -45,6 +45,22 @@ describe("sugar estimate", () => {
     expect(estimateSugar("Can I eat sweets?")).toEqual({ grams: null, mentioned: true });
   });
 
+  it.each([
+    "Her fasting sugar was 182 this morning",
+    "sugar level 140 after lunch",
+    "I checked her sugar, it is 160",
+    "blood glucose 210",
+    "शुगर 180 आई",
+    "What should her sugar be?",
+  ])("blood-sugar talk is not eating sugar: %s", (text) => {
+    expect(estimateSugar(text).mentioned).toBe(false);
+  });
+
+  it("still catches eating sugar next to blood-sugar talk", () => {
+    expect(estimateSugar("Her sugar was 140, can she eat 2 laddoos?")).toEqual({ grams: 40, mentioned: true });
+    expect(estimateSugar("Can I eat sugar 100 g?").mentioned).toBe(true);
+  });
+
   it("ignores sugar-free and diet items", () => {
     expect(estimateSugar("Can I have sugar-free biscuits and diet coke?").mentioned).toBe(false);
     expect(estimateSugar("tea without sugar").mentioned).toBe(false);

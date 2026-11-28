@@ -2,10 +2,11 @@ import "dotenv/config";
 import bcrypt from "bcryptjs";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../lib/generated/prisma/client";
+import { pgPoolConfig } from "../lib/pg-url";
 import { addDaysYmd, ymdInZone, zonedTimeToUtc } from "../lib/schedule/time";
 
 const db = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL ?? "" }),
+  adapter: new PrismaPg(pgPoolConfig()), // same TLS handling as the app (Supabase etc.)
 });
 
 export const DEMO_EMAIL = "demo@medcompanion.test";

@@ -1,0 +1,31 @@
+# Runs the missed-dose / refill job every 5 minutes on the deployed app.
+# (Vercel's free Hobby plan only allows daily crons; vercel.json keeps a daily one as a backup.)
+#
+# Setup: GitHub repo → Settings → Secrets and variables → Actions → New repository secret:
+#   APP_URL      e.g. https://medicine-companion.vercel.app   (no trailing slash)
+#   CRON_SECRET  the same value as CRON_SECRET in Vercel's environment variables
+#
+# Note: GitHub may delay scheduled runs by a few minutes when it is busy.
+name: check-missed-doses
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: # lets you run it by hand from the Actions tab
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Call /api/jobs/check-missed
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Set the APP_URL and CRON_SECRET repository secrets first." && exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 60 \
+            -X POST "$APP_URL/api/jobs/check-missed" \
+            -H "Authorization: Bearer $CRON_SECRET"

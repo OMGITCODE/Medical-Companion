@@ -31,7 +31,7 @@ export const READING_LABEL: Record<ReadingKindT, { en: string; hi: string }> = {
 
 const NUM = String.raw`(\d{1,3}(?:\.\d{1,2})?)`;
 /** Words allowed between a keyword and its number ("sugar level was around 180"). */
-const GAP = String.raw`(?:\s*(?:level|reading|count|value|is|was|were|came|comes|came out|showed|shows|of|at|around|about|approx|approximately|today|this morning|now|=|:|-|आया|आई|थी|था|है)?\s*){0,4}`;
+const GAP = String.raw`(?:\s*(?:level|reading|count|value|is|was|were|came|comes|came out|showed|shows|of|at|around|about|approx|approximately|today|this morning|this evening|now|after (?:lunch|dinner|breakfast|food|meals?|eating)|before (?:breakfast|food|meals?|bed)|fasting|random|pp|=|:|-|आया|आई|थी|था|है)?\s*){0,4}`;
 
 function round1(n: number): number {
   return Math.round(n * 10) / 10;
@@ -54,7 +54,7 @@ function daysAgo(text: string): number {
 function parseSugar(t: string): ParsedReading | null {
   const re = new RegExp(
     // A food amount ("sugar 100 g", "sugar 2 spoons") is not a blood-sugar reading.
-    String.raw`(?:blood sugar|blood glucose|sugar|glucose|\bfbs\b|\bppbs\b|\brbs\b|\bfbg\b|fasting|शुगर|शक्कर)${GAP}${NUM}(?!\s*(?:g|gm|gms|grams?|kg|spoons?|tsp|teaspoons?|tbsp|cups?|ग्राम|चम्मच)\b)\s*(mg\s*/?\s*dl|mmol(?:\s*/\s*l)?)?`,
+    String.raw`(?:blood sugar|blood glucose|sugar|glucose|\bfbs\b|\bppbs\b|\brbs\b|\bfbg\b|fasting|शुगर|शक्कर)${GAP}${NUM}(?![\d.])(?!\s*(?:g|gm|gms|grams?|kg|spoons?|tsp|teaspoons?|tbsp|cups?|ग्राम|चम्मच)\b)\s*(mg\s*/?\s*dl|mmol(?:\s*/\s*l)?)?`,
   );
   const m = t.match(re) ?? t.match(new RegExp(String.raw`${NUM}\s*(mg\s*/\s*dl|mmol\s*/\s*l)`));
   if (!m) return null;
@@ -71,11 +71,20 @@ function parseBp(t: string): ParsedReading | null {
   const m =
     t.match(new RegExp(String.raw`(?:\bbp\b|blood pressure|pressure|बीपी|ब्लड प्रेशर)${GAP}${pair}`)) ??
     t.match(new RegExp(String.raw`${pair}\s*(?:mm\s*hg|mmhg)`));
-  if (!m) return null;
-  const sys = Number(m[1]);
-  const dia = Number(m[2]);
-  if (sys < 60 || sys > 260 || dia < 30 || dia > 160 || dia >= sys) return null;
-  return { kind: "BLOOD_PRESSURE", value: sys, value2: dia, unit: "mmHg", context: null, daysAgo: daysAgo(t) };
+  if (m) {
+    const sys = Number(m[1]);
+    const dia = Number(m[2]);
+    if (sys < 60 || sys > 260 || dia < 30 || dia > 160 || dia >= sys) return null;
+    return { kind: "BLOOD_PRESSURE", value: sys, value2: dia, unit: "mmHg", context: null, daysAgo: daysAgo(t) };
+  }
+  // Only the top (systolic) number: "bp 150", "pressure was 160". Stored with value2 = null.
+  const single = t.match(
+    new RegExp(String.raw`(?:\bbp\b|blood pressure|pressure|बीपी|ब्लड प्रेशर)${GAP}(\d{2,3})(?![\d.])(?!\s*(?:/|over|by)\s*\d)`),
+  );
+  if (!single) return null;
+  const sys = Number(single[1]);
+  if (sys < 70 || sys > 260) return null;
+  return { kind: "BLOOD_PRESSURE", value: sys, value2: null, unit: "mmHg", context: null, daysAgo: daysAgo(t) };
 }
 
 function parseSimple(
@@ -133,6 +142,50 @@ export function parseReadings(input: string): ParsedReading[] {
   return out;
 }
 
+/** Which reading the conversation is about, from the most specific keyword found. */
+const KIND_KEYWORDS: [ReadingKindT, RegExp, string][] = [
+  ["BLOOD_PRESSURE", /\bbp\b|blood pressure|\bpressure\b|बीपी|ब्लड प्रेशर/, "bp"],
+  ["BLOOD_SUGAR", /\bsugar\b|glucose|\bfbs\b|\bppbs\b|शुगर/, "sugar"],
+  ["SPO2", /spo2|oxygen|saturation|ऑक्सीजन/, "spo2"],
+  ["PULSE", /\bpulse\b|heart rate|नब्ज़|धड़कन/, "pulse"],
+  ["WEIGHT", /\bweigh|वज़न|वजन/, "weight"],
+  ["TEMPERATURE", /temperature|\btemp\b|fever|बुखार/, "temperature"],
+];
+
+function kindIn(text: string): { kind: ReadingKindT; keyword: string; at: number } | null {
+  const t = text.toLowerCase();
+  let best: { kind: ReadingKindT; keyword: string; at: number } | null = null;
+  for (const [kind, re, keyword] of KIND_KEYWORDS) {
+    const m = re.exec(t);
+    // The LAST mention wins ("…sugar was fine. What is her blood pressure?" -> BP).
+    if (m) {
+      const all = [...t.matchAll(new RegExp(re.source, "g"))];
+      const at = all[all.length - 1].index ?? m.index;
+      if (!best || at > best.at) best = { kind, keyword, at };
+    }
+  }
+  return best;
+}
+
+/**
+ * Readings in the latest message, using the conversation for short replies:
+ *   assistant: "What is her current blood pressure reading?"  user: "150"   -> BP 150
+ *   user: "her sugar is high"  assistant: "What was the reading?"  user: "220 fasting" -> sugar 220
+ * `context` = recent earlier messages, newest first (the assistant's last question first).
+ */
+export function parseReadingsInContext(text: string, context: string[]): ParsedReading[] {
+  const direct = parseReadings(text);
+  if (direct.length > 0) return direct;
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  // Only short, number-led replies are read in context ("150", "150/95", "around 182 fasting").
+  if (!/\d/.test(text) || words.length > 6) return [];
+  for (const c of context) {
+    const hit = kindIn(c);
+    if (hit) return parseReadings(`${hit.keyword} ${text}`).filter((r) => r.kind === hit.kind);
+  }
+  return [];
+}
+
 /**
  * Should these readings be saved? A hypothetical question ("Is 180 sugar high?") should not be
  * logged as a measurement; a report ("her sugar was 180 today, is that high?") should.
@@ -146,7 +199,12 @@ export function looksLikeMeasurement(input: string): boolean {
 
 export function formatReading(r: { kind: ReadingKindT; value: number; value2: number | null; unit: string; context: ReadingContextT | null }, lang = "en"): string {
   const label = READING_LABEL[r.kind][lang === "hi" ? "hi" : "en"];
-  const v = r.kind === "BLOOD_PRESSURE" ? `${r.value}/${r.value2}` : String(r.value);
+  const v =
+    r.kind === "BLOOD_PRESSURE"
+      ? r.value2 === null
+        ? `${r.value}${lang === "hi" ? " (ऊपर वाला)" : " (top number)"}`
+        : `${r.value}/${r.value2}`
+      : String(r.value);
   const ctx =
     r.context && r.context !== "RANDOM"
       ? lang === "hi"

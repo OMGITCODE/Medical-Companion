@@ -124,7 +124,11 @@ export function answerPrompt(
   const notes = drugNotes.length > 0 ? `\nOfficial drug label excerpts (US FDA):\n${drugNotes.map((n) => `- ${n}`).join("\n")}` : "";
   const savedText =
     saved.readings.length + saved.notes.length > 0
-      ? `\nJust saved to ${profile.name}'s records: ${[...saved.readings, ...saved.notes].join("; ")}. Mention this in one short phrase.`
+      ? `\nJust saved to ${profile.name}'s records: ${[...saved.readings, ...saved.notes].join("; ")}. Mention this in one short phrase.${
+          saved.readings.some((r) => /top number|ऊपर वाला/.test(r))
+            ? " Only the top blood-pressure number was given: kindly ask for the lower number too (e.g. 150/90)."
+            : ""
+        }`
       : "";
   return [
     style,

@@ -187,8 +187,24 @@ const SUGAR_NEGATION_RE =
   /(?:sugar[- ]?free|unsweetened|diet|zero[- ]sugar|शुगर फ्री)\s+(?:ice cream|gulab jamun|soft drinks?|cold drinks?|kaju katli|[a-zऀ-ॿ]+)|sugar[- ]?free|no (?:added )?sugar|without sugar|(?:coke|pepsi) zero|बिना (?:चीनी|शक्कर)(?:\s+\S+)?|शुगर फ्री/g;
 
 /** Total sugar in grams, `null` if sugary things are mentioned without a usable amount, 0 if none. */
+/**
+ * Blood-sugar talk ("fasting sugar was 182", "sugar level", "check her sugar", "शुगर 180")
+ * is about a measurement, not about eating sugar.
+ */
+const BLOOD_SUGAR_TALK_RE = new RegExp(
+  [
+    String.raw`\b(?:blood|fasting|random|pp|post[- ]?meal|her|his|my|your|their)\s+(?:sugar|glucose)\b`,
+    String.raw`\b(?:sugar|glucose)\s+(?:level|levels|reading|readings|test|tests|count|control|check|chart|log|machine|meter|strips?)\b`,
+    String.raw`\b(?:check|checked|checking|test|tested|measure|measured|monitor|monitoring)\s+(?:her |his |my |the )?(?:sugar|glucose)\b`,
+    // (?![\d.]) stops backtracking: without it "sugar 100 g" would match as "sugar 10".
+    String.raw`\b(?:sugar|glucose)\s+(?:(?:is|was|came|of|at|around|about|today|now|=|:)\s+)*\d+(?:\.\d+)?(?![\d.])(?!\s*(?:g|gm|gms|grams?|kg|spoons?|tsp|teaspoons?|tbsp|cups?)\b)`,
+    String.raw`(?:शुगर|शक्कर)\s*(?:लेवल|जाँच|जांच|\d+)`,
+  ].join("|"),
+  "g",
+);
+
 export function estimateSugar(text: string): { grams: number | null; mentioned: boolean } {
-  const cleaned = normalize(text).replace(SUGAR_NEGATION_RE, " ");
+  const cleaned = normalize(text).replace(SUGAR_NEGATION_RE, " ").replace(BLOOD_SUGAR_TALK_RE, " ");
   const mentioned = findTerms(cleaned, [...SWEETENERS, ...SWEET_FOODS, ...SWEET_DRINKS]).length > 0;
   if (!mentioned) return { grams: 0, mentioned: false };
   let total = 0;

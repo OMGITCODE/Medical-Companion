@@ -18,7 +18,7 @@ export async function buildSync(ownerId: string, since: Date | null, now = new D
   const profileIds = profiles.map((p) => p.id);
   const inProfiles = { profileId: { in: profileIds } };
 
-  const [user, medications, doseEvents, precautions, alerts] = await Promise.all([
+  const [user, medications, doseEvents, precautions, alerts, readings, memoryNotes] = await Promise.all([
     db.user.findUniqueOrThrow({ where: { id: ownerId }, select: { id: true, name: true, email: true, phone: true } }),
     db.medication.findMany({ where: { ...inProfiles, ...(changed ? { updatedAt: changed } : {}) } }),
     db.doseEvent.findMany({
@@ -35,6 +35,11 @@ export async function buildSync(ownerId: string, since: Date | null, now = new D
       where: { ...inProfiles, ...(changed ? { updatedAt: changed } : { createdAt: { gte: new Date(now.getTime() - 30 * DAY) } }) },
       orderBy: { createdAt: "desc" },
     }),
+    db.healthReading.findMany({
+      where: { ...inProfiles, ...(changed ? { updatedAt: changed } : { measuredAt: { gte: new Date(now.getTime() - 90 * DAY) } }) },
+      orderBy: { measuredAt: "desc" },
+    }),
+    db.memoryNote.findMany({ where: { ...inProfiles, ...(changed ? { updatedAt: changed } : {}) } }),
   ]);
 
   return {
@@ -47,5 +52,7 @@ export async function buildSync(ownerId: string, since: Date | null, now = new D
     doseEvents,
     precautions,
     alerts,
+    readings,
+    memoryNotes,
   };
 }

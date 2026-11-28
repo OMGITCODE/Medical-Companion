@@ -1,8 +1,8 @@
 import type { LangGraphRunnableConfig } from "@langchain/langgraph";
 import type { AgentDeps } from "@/lib/agent/deps";
-import { lastHumanInput } from "@/lib/agent/messages";
+import { lastHumanInput, precedingTexts } from "@/lib/agent/messages";
 import type { AgentStateT, AgentUpdate } from "@/lib/agent/state";
-import { formatReading, looksLikeMeasurement, parseReadings } from "@/lib/memory/readings";
+import { formatReading, looksLikeMeasurement, parseReadingsInContext } from "@/lib/memory/readings";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -21,8 +21,9 @@ export function memorizeNode(deps: AgentDeps) {
     if (!profile || !input?.text) return {};
 
     const now = deps.now();
+    // Short replies ("150") are read against the assistant's last question ("…blood pressure?").
     const readings = looksLikeMeasurement(input.text)
-      ? parseReadings(input.text).map((r) => ({
+      ? parseReadingsInContext(input.text, precedingTexts(state.messages)).map((r) => ({
           ...r,
           measuredAt: new Date(now.getTime() - r.daysAgo * DAY_MS),
           note: input.text.slice(0, 300),

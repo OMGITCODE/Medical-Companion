@@ -33,6 +33,21 @@ export function humanMessage(text: string, imageDataUrl?: string | null): HumanM
   });
 }
 
+/**
+ * Text of up to `n` messages before the latest human message, newest first
+ * (normally the assistant's last reply/question, then the user's previous message).
+ */
+export function precedingTexts(messages: BaseMessage[], n = 3): string[] {
+  let i = messages.length - 1;
+  while (i >= 0 && !HumanMessage.isInstance(messages[i])) i--;
+  const out: string[] = [];
+  for (let j = i - 1; j >= 0 && out.length < n; j--) {
+    const t = messageText(messages[j]).trim();
+    if (t) out.push(t);
+  }
+  return out;
+}
+
 /** Plain text of any message (for thread history). */
 export function messageText(m: BaseMessage): string {
   if (typeof m.content === "string") return m.content;

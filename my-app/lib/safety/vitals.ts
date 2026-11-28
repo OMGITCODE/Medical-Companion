@@ -58,20 +58,21 @@ export function evaluateReading(r: ParsedReading, lang: string, hasDiabetes: boo
         : [];
     }
     case "BLOOD_PRESSURE": {
-      const dia = r.value2 ?? 0;
-      if (v >= 180 || dia >= 120) {
+      // Only the top number known: judge on systolic alone (the diastolic checks are skipped).
+      const dia = r.value2;
+      if (v >= 180 || (dia !== null && dia >= 120)) {
         return [flag("vitals-bp-crisis", "ASK_DOCTOR", lang, {
           en: `${what} is very high. Rest 5 minutes and measure again; if it stays this high, contact the doctor now. ${URGENT.en}`,
           hi: `${what} बहुत ज़्यादा है। 5 मिनट आराम करके फिर नापें; अगर इतना ही रहे तो अभी डॉक्टर से संपर्क करें। ${URGENT.hi}`,
         })];
       }
-      if (v >= 140 || dia >= 90) {
+      if (v >= 140 || (dia !== null && dia >= 90)) {
         return [flag("vitals-bp-high", "WARN", lang, {
           en: `${what} is high (140/90 or more). Keep a record and share it with the doctor.`,
           hi: `${what} ज़्यादा है (140/90 या उससे ऊपर)। रिकॉर्ड रखें और डॉक्टर को दिखाएँ।`,
         })];
       }
-      if (v < 90 || dia < 60) {
+      if (v < 90 || (dia !== null && dia < 60)) {
         return [flag("vitals-bp-low", "WARN", lang, {
           en: `${what} is low. Sit or lie down if dizzy, drink water, and tell the doctor if it keeps happening.`,
           hi: `${what} कम है। चक्कर आए तो बैठ या लेट जाएँ, पानी पिएँ, और बार-बार हो तो डॉक्टर को बताएँ।`,
