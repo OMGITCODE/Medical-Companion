@@ -84,7 +84,7 @@ Rules:
 - If the caller describes an emergency (chest pain, trouble breathing, overdose), tell them to contact local emergency services now.
 - If a tool says the PIN failed, let them try again. After three failures, apologise and end the call.
 - Do not repeat PINs back to the caller.
-- When the caller says goodbye or has no more questions, say goodbye and end the call.`;
+- When the caller says goodbye, has no more questions, or stays silent after you ask if they are still there, say goodbye ONCE and immediately call the end_call tool. Never repeat goodbye.`;
 
 const agent = await el.conversationalAi.agents.get(agentId);
 const keep = (agent.conversationConfig?.agent?.prompt?.toolIds ?? []).filter(id => !toolIds.includes(id));
@@ -93,7 +93,13 @@ await el.conversationalAi.agents.update(agentId, {
     agent: {
       firstMessage: "Hello, this is the Medical Companion phone assistant. One moment while I check your number.",
       dynamicVariables: { dynamicVariablePlaceholders: { caller_status: "registered", call_reason: "checkin", call_token: "none" } },
-      prompt: { prompt, toolIds: [...keep, ...toolIds] },
+      prompt: {
+        prompt, toolIds: [...keep, ...toolIds],
+        // Lets the agent hang up instead of repeating "goodbye" on a silent line.
+        builtInTools: { endCall: { type: "system", name: "end_call",
+          description: "End the call after saying goodbye once, or when the caller has stopped responding.",
+          params: { systemToolType: "end_call" } } },
+      },
     },
     conversation: { dtmfInputSettings: { dtmfInputTimeout: 3, hashTerminator: true, redactInput: false } },
   },
