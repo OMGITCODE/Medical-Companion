@@ -56,6 +56,7 @@ async function collect(threadId: string, events: AsyncGenerator<AgentEvent>): Pr
           text: e.text || streamed,
           intent: e.intent,
           safetyFlags: e.safetyFlags,
+          savedMemory: e.savedMemory,
         });
       }
     }

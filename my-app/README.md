@@ -53,9 +53,11 @@ Metformin and Amlodipine (with 7 days of dose history). Dad has no conditions an
 | --- | --- |
 | `npm run dev` / `build` / `start` | Next.js |
 | `npm run typecheck` / `lint` / `test` | tsc, ESLint, Vitest (offline: fake LLM, in-memory checkpointer) |
-| `RUN_DB_TESTS=1 npm test` | Also runs the Postgres integration test (real checkpointer + Prisma) |
+| `RUN_DB_TESTS=1 npm test` | Also runs the Postgres integration tests (agent checkpointer, dose tracking) |
+| `RUN_VOICE_TESTS=1 npx vitest run tests/integration/voice-live.test.ts` | Live ElevenLabs TTS → STT round trip (uses a few credits) |
 | `npm run db:migrate` / `db:deploy` | Prisma migrations (dev / prod) |
 | `npm run db:seed` / `db:studio` | Seed data / Prisma Studio |
+| `npm run cron` | Calls the missed-dose job every 5 min (local stand-in for a cron service) |
 
 ## Authentication
 
@@ -67,12 +69,16 @@ Metformin and Amlodipine (with 7 days of dose history). Dad has no conditions an
 
 ```http
 POST /api/auth/token     { "email": "...", "password": "..." }  -> { token, user, expiresIn }
-POST /api/auth/signup    { "name": "...", "email": "...", "password": "..." } -> 201 { token, user }
+POST /api/auth/signup    { "name", "email", "phone", "password" } -> 201 { token, user }
 ```
+
+Signup requires a **mobile number**. It is stored in E.164 format and must be unique.
+Indian numbers are the default ("98765 43210", "098765-43210" and "+91 98765 43210" all become
+`+919876543210`); other countries need their `+` code. A duplicate returns 409 `PHONE_TAKEN`.
 
 Every API route accepts either the session cookie or the Bearer token.
 
-## API (so far)
+## API
 
 | Method | Path | Notes |
 | --- | --- | --- |
@@ -82,10 +88,65 @@ Every API route accepts either the session cookie or the Bearer token.
 | POST | `/api/profiles/[id]/chat/resume` | `{ threadId, decision }`: caregiver Approve / Cancel tap |
 | GET | `/api/profiles/[id]/threads` | Conversations, newest first |
 | GET / DELETE | `/api/profiles/[id]/threads/[threadId]` | History + pending interrupt / delete (incl. checkpoints) |
+| GET | `/api/profiles/[id]/medications` | Active medicines (`?includeInactive=1` for all) with precautions |
+| POST | `/api/profiles/[id]/medications` | Add by hand (same fields as the confirmation card); schedule + 7 days of doses |
+| PATCH | `/api/profiles/[id]/medications` | `{ id, ...fields }`; timing changes regenerate future doses only |
+| DELETE | `/api/profiles/[id]/medications?id=…` | Deactivate (dose history kept, future doses removed) |
+| GET | `/api/profiles/[id]/schedule?date=YYYY-MM-DD` | One local day's doses (default today), with effective status |
+| GET | `/api/profiles/[id]/adherence?range=7d` | Per day / per medicine taken, missed, pending and % (1d–90d) |
+| POST | `/api/doses/[id]/taken` | Idempotent; decrements `pillsRemaining`, runs the refill check, resolves a missed alert |
+| POST | `/api/doses/[id]/snooze` | `{ minutes }` (5–120, default 15) |
+| GET | `/api/alerts?unread=1&profileId=…` | Alerts across the caller's profiles |
+| POST | `/api/alerts/[id]/read` | Mark read |
+| GET | `/api/sync?since=…` | Offline bundle for the Android app (see below) |
+| GET / POST | `/api/jobs/check-missed` | Cron job, `Authorization: Bearer <CRON_SECRET>` |
+| POST | `/api/voice/transcribe` | multipart `audio` + `profileId` → `{ text, languageCode }` |
+| POST | `/api/voice/speak` | `{ text, profileId }` → streamed `audio/mpeg` |
+| GET | `/api/voice/config` | `{ provider: "elevenlabs" \| "browser" }` |
 
 Errors are always `{ "error": { "code", "message", "details?" } }`, with codes such as
-`VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `NOT_FOUND` (404), `EMAIL_TAKEN` (409),
-`CONFIRMATION_PENDING` (409) and `RATE_LIMITED` (429).
+`VALIDATION_ERROR` (400), `UNAUTHORIZED` (401), `NOT_FOUND` (404), `EMAIL_TAKEN` /
+`PHONE_TAKEN` / `CONFIRMATION_PENDING` (409), `RATE_LIMITED` (429), and for voice
+`VOICE_DISABLED` (503), `VOICE_QUOTA_EXCEEDED` / `VOICE_PLAN_REQUIRED` (402) and `TIMEOUT` (504).
+Voice errors carry `details.fallback = "browser"` so clients switch to basic voice mode.
+
+### Dose tracking (`lib/tracking`, `lib/jobs`)
+
+- A dose is **missed 30 minutes** after its time (or after its snooze ends).
+- `check-missed` job (every 5 min via `npm run cron`, Vercel Cron in `vercel.json`, or any scheduler):
+  1. marks overdue doses MISSED and creates one MISSED_DOSE alert per dose (unique per dose,
+     so re-runs never duplicate). Doses older than 24 h are marked silently, so there's no alert storm after downtime;
+  2. ends courses whose `endDate` passed;
+  3. refill check: `pillsRemaining <= refillThreshold` creates a REFILL alert (one open alert per medicine; refilling closes it);
+  4. tops up DoseEvents so the next 7 days are always scheduled.
+- Alerts call `sendPush(userId, payload)` in `lib/notify.ts`. Today that's a console stub; FCM for Android and Wear OS comes later.
+
+### Sync (`GET /api/sync`)
+
+Without `since`: profiles, all medicines, doses from 7 days back to 7 days ahead, precautions, and
+30 days of alerts. With `since` (ISO or epoch ms): only rows changed after it. `profileIds` is always
+the full list, so the app can drop deleted profiles. Medicines are never hard-deleted, only
+`active: false`. Use the response's `serverTime` as the next `since`.
+
+## Voice (`lib/voice`, `hooks/use-voice.ts`)
+
+ElevenLabs Conversational AI is **not** used: the LangGraph agent is the only brain.
+
+`mic → /api/voice/transcribe (ElevenLabs STT, profile language as hint) → chat (inputMode "voice")
+→ final answer → /api/voice/speak (ElevenLabs TTS, profile voice + speed) → audio`
+
+- Before TTS, `sanitizeForSpeech` strips markdown, tables, emojis and URLs, expands units
+  ("500mg" → "500 milligrams") and reads times naturally ("21:00" → "9 PM"; Hindi "9 बजे").
+- Voice answers are at most 3 spoken sentences; WARN / ASK_DOCTOR warnings are always included.
+- UI (profile page → "Ask about …"): a big push-to-talk mic with a pulsing recording state,
+  max 60 s. After transcription it shows "I heard: …" for 2 s with an **Edit** button, then sends.
+  Replies are read aloud if the profile has *read replies aloud* on, with Stop / Replay.
+- **Basic voice mode:** with `VOICE_PROVIDER=browser`, or when ElevenLabs fails (quota, plan,
+  timeout), the browser's Web Speech API is used and a small notice is shown.
+- Free ElevenLabs plans can only use **premade** voices through the API. The default is
+  "Sarah" (`EXAVITQu4vr4xnSDxMaL`); library voices return `VOICE_PLAN_REQUIRED`.
+- Both routes are auth-protected, zod-validated, rate-limited per user (15 / 30 per minute),
+  and have a 15 s timeout.
 
 ### Chat protocol
 
@@ -169,6 +230,11 @@ lib/http.ts        route() wrapper, requireUserId(), typed errors
 lib/agent/         graph, state, prompts, nodes/, LLM + Prisma adapters, SSE runner
 lib/schedule/      frequency parser, buildSchedule, timezone helpers
 lib/safety/        quantity parser, rules engine + lexicon, OpenFDA client, guardrail
+lib/tracking/      adherence math, missed / refill wording
+lib/jobs/          check-missed job
+lib/voice/         ElevenLabs client, speech sanitizer, browser Web Speech fallback
+lib/notify.ts      sendPush() interface (console stub; FCM later)
+components/chat/   chat panel + confirmation card;  components/voice/: mic button
 lib/services/      DB logic shared by API routes and server actions
 lib/validation/    zod schemas
 prisma/            schema, migrations, seed

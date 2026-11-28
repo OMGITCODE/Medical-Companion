@@ -2,7 +2,9 @@ import type { LangGraphRunnableConfig } from "@langchain/langgraph";
 import type { AgentDeps } from "@/lib/agent/deps";
 import { lastHumanInput } from "@/lib/agent/messages";
 import type { AgentStateT, AgentUpdate, ProfileContext } from "@/lib/agent/state";
-import { ALCOHOL_TERMS, GRAPEFRUIT_TERMS } from "@/lib/safety/lexicon";
+import { parseReadings } from "@/lib/memory/readings";
+import { ALCOHOL_TERMS, CONDITION_SYNONYMS, GRAPEFRUIT_TERMS } from "@/lib/safety/lexicon";
+import { evaluateReadings } from "@/lib/safety/vitals";
 import { checkLabelInteractions } from "@/lib/safety/openfda";
 import {
   evaluateQuestion,
@@ -37,7 +39,13 @@ export function safetyCheckNode(deps: AgentDeps) {
 
     const text = input.text;
     const sp = toSafetyProfile(profile);
-    const ruleFlags = evaluateQuestion(text, sp);
+    // Food / drug rules + any vital signs in the message ("sugar 320", "BP 190/120") checked against
+    // general ranges, whether or not the reading was saved.
+    const hasDiabetes = profile.conditions.some((c) => CONDITION_SYNONYMS[c.toLowerCase().trim()] === "diabetes");
+    const ruleFlags = mergeFlags(
+      evaluateQuestion(text, sp),
+      evaluateReadings(parseReadings(text), profile.language, hasDiabetes),
+    );
 
     // What to look for in labels: drugs named in the question, unknown drug-like words, alcohol, grapefruit.
     const mentioned = mentionedDrugs(text).flatMap((m) => m.ingredients);

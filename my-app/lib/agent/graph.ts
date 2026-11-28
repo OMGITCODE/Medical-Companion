@@ -8,13 +8,14 @@ import { confirmWithCaregiverNode } from "@/lib/agent/nodes/confirmWithCaregiver
 import { extractPrescriptionNode } from "@/lib/agent/nodes/extractPrescription";
 import { guardrailNode } from "@/lib/agent/nodes/guardrail";
 import { loadProfileNode } from "@/lib/agent/nodes/loadProfile";
+import { memorizeNode } from "@/lib/agent/nodes/memorize";
 import { routerNode } from "@/lib/agent/nodes/router";
 import { safetyCheckNode } from "@/lib/agent/nodes/safetyCheck";
 import { saveToDbNode } from "@/lib/agent/nodes/saveToDb";
 import { AgentState, type AgentStateT } from "@/lib/agent/state";
 
 /**
- *   START → loadProfile → router ─┬─ ADD_PRESCRIPTION → extractPrescription → askMissingInfo ⟲
+ *   START → loadProfile → router → memorize ─┬─ ADD_PRESCRIPTION → extractPrescription → askMissingInfo ⟲
  *                                 │     → confirmWithCaregiver (interrupt) → buildSchedule → saveToDb ─┐
  *                                 └─ ASK_QUESTION / SMALL_TALK → safetyCheck → answer ────────────────┤
  *                                                                                    guardrail → END ┘
@@ -25,6 +26,7 @@ export function buildAgentGraph(deps: AgentDeps, checkpointer?: BaseCheckpointSa
   const graph = new StateGraph(AgentState)
     .addNode("loadProfile", loadProfileNode(deps))
     .addNode("router", routerNode(deps))
+    .addNode("memorize", memorizeNode(deps))
     .addNode("extractPrescription", extractPrescriptionNode(deps))
     .addNode("askMissingInfo", askMissingInfoNode(deps))
     .addNode("confirmWithCaregiver", confirmWithCaregiverNode())
@@ -36,8 +38,9 @@ export function buildAgentGraph(deps: AgentDeps, checkpointer?: BaseCheckpointSa
 
     .addEdge(START, "loadProfile")
     .addConditionalEdges("loadProfile", (s: AgentStateT) => (s.profileContext ? "router" : END), ["router", END])
+    .addEdge("router", "memorize")
     .addConditionalEdges(
-      "router",
+      "memorize",
       (s: AgentStateT) => (s.intent === "ADD_PRESCRIPTION" ? "extractPrescription" : "safetyCheck"),
       ["extractPrescription", "safetyCheck"],
     )

@@ -14,6 +14,8 @@ export function loadProfileNode(deps: AgentDeps) {
       finalAnswer: null,
       safetyFlags: [],
       drugNotes: [],
+      pendingFacts: [],
+      savedMemory: { readings: [], notes: [] },
       extractedMeds: [],
       askAttempts: 0,
       confirmed: false,

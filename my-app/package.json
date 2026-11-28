@@ -15,9 +15,11 @@
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "cron": "node scripts/cron.mjs"
   },
   "dependencies": {
+    "@elevenlabs/elevenlabs-js": "^2.80.0",
     "@langchain/core": "^1.5.1",
     "@langchain/langgraph": "^1.7.5",
     "@langchain/langgraph-checkpoint-postgres": "^1.1.4",

@@ -4,12 +4,13 @@ import type {
   Intent,
   LlmExtractedMed,
   LlmFieldAnswer,
+  MemoryFact,
   PrecautionDraft,
   SafetyFlag,
   ScheduleEntry,
 } from "@/lib/agent/schemas";
 import type { DrugInfoClient, DrugLabel } from "@/lib/safety/openfda";
-import type { ProfileContext } from "@/lib/agent/state";
+import type { ProfileContext, SavedMemory } from "@/lib/agent/state";
 
 export const PROFILE: ProfileContext = {
   id: "p1",
@@ -20,6 +21,8 @@ export const PROFILE: ProfileContext = {
   allergies: [],
   language: "en",
   timezone: "Asia/Kolkata",
+  recentReadings: [],
+  memoryNotes: [],
   medications: [],
 };
 
@@ -53,6 +56,7 @@ export type FakeOptions = {
   precautions?: PrecautionDraft[];
   profile?: Partial<ProfileContext>;
   labels?: Record<string, DrugLabel | null>;
+  facts?: MemoryFact[];
 };
 
 export type Recorder = {
@@ -61,14 +65,16 @@ export type Recorder = {
   answerInputs: { safetyFlags: SafetyFlag[]; drugNotes: string[] }[];
   rewrites: string[][];
   labelLookups: string[];
+  memory: { readings: { kind: string; value: number; value2: number | null; context: string | null }[]; facts: MemoryFact[]; threadId: string | null }[];
+  answerSaved: (SavedMemory | undefined)[];
 };
 
 export function makeDeps(opts: FakeOptions = {}): { deps: AgentDeps; rec: Recorder } {
-  const rec: Recorder = { saved: [], extractionImages: [], answerInputs: [], rewrites: [], labelLookups: [] };
+  const rec: Recorder = { saved: [], extractionImages: [], answerInputs: [], rewrites: [], labelLookups: [], memory: [], answerSaved: [] };
   const profile: ProfileContext = { ...PROFILE, ...opts.profile };
   const llm: AgentLLM = {
     async classifyIntent() {
-      return opts.intent ?? "ADD_PRESCRIPTION";
+      return { intent: opts.intent ?? "ADD_PRESCRIPTION", facts: opts.facts ?? [] };
     },
     async extractPrescription({ imageDataUrl }) {
       rec.extractionImages.push(imageDataUrl);
@@ -82,8 +88,9 @@ export function makeDeps(opts: FakeOptions = {}): { deps: AgentDeps; rec: Record
       if (opts.failPrecautions) throw new Error("boom");
       return opts.precautions ?? [{ medicineName: "Metformin", text: "Avoid alcohol.", severity: "WARN" as const }];
     },
-    async answer({ safetyFlags, drugNotes }) {
+    async answer({ safetyFlags, drugNotes, savedMemory }) {
       rec.answerInputs.push({ safetyFlags, drugNotes });
+      rec.answerSaved.push(savedMemory);
       return opts.answerText ?? "Here is a simple answer.";
     },
     async rewriteAnswer({ problems }) {
@@ -105,6 +112,10 @@ export function makeDeps(opts: FakeOptions = {}): { deps: AgentDeps; rec: Record
     async saveIntake({ meds, schedule, precautions }): Promise<SavedIntake> {
       rec.saved.push({ meds, schedule, precautions });
       return { medications: meds.map((m, i) => ({ id: `m${i}`, name: m.name })), doseEventCount: 14 };
+    },
+    async saveMemory({ readings, facts, threadId }) {
+      rec.memory.push({ readings: readings.map((r) => ({ kind: r.kind, value: r.value, value2: r.value2, context: r.context })), facts, threadId });
+      return { readings: readings.length, notes: facts.map((f) => f.text) };
     },
   };
   return { deps: { llm, store, drugInfo, now: () => new Date("2026-03-10T03:00:00Z") }, rec };

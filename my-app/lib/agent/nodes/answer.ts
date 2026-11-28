@@ -21,6 +21,7 @@ export function answerNode(deps: AgentDeps) {
           inputMode: state.inputMode,
           safetyFlags: state.safetyFlags,
           drugNotes: state.drugNotes,
+          savedMemory: state.savedMemory,
         },
         config,
       );

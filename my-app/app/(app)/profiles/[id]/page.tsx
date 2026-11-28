@@ -4,7 +4,9 @@ import { Settings } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChatPanel } from "@/components/chat/chat-panel";
 import { db } from "@/lib/db";
+import { voiceProvider } from "@/lib/voice/provider";
 import { requireSessionUser } from "@/lib/session";
 
 const FOOD_LABEL = {
@@ -48,6 +50,17 @@ export default async function ProfilePage({ params }: { params: Promise<{ id: st
           </Link>
         </Button>
       </div>
+
+      <ChatPanel
+        profile={{
+          id: profile.id,
+          name: profile.name,
+          language: profile.language,
+          voiceSpeed: profile.voiceSpeed,
+          readRepliesAloud: profile.readRepliesAloud,
+        }}
+        voiceProvider={voiceProvider()}
+      />
 
       <section className="flex flex-col gap-4">
         <h2 className="text-2xl font-semibold">Medicines</h2>

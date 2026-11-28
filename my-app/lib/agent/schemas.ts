@@ -19,11 +19,25 @@ const hhmm = z.string().regex(HHMM_RE, "Use 24-hour HH:MM");
 // so they work with OpenAI strict JSON schema; we normalise afterwards.
 // ---------------------------------------------------------------------------
 
+export const MEMORY_CATEGORIES = ["CONDITION", "EVENT", "DOCTOR_INSTRUCTION", "ALLERGY", "PREFERENCE", "OTHER"] as const;
+export type MemoryCategoryT = (typeof MEMORY_CATEGORIES)[number];
+
 export const llmIntentSchema = z.object({
   intent: z.enum(INTENTS).describe(
-    "ADD_PRESCRIPTION: user gives medicines/prescription to add. ASK_QUESTION: a question about food, medicines, symptoms or safety. SMALL_TALK: greetings, thanks, anything else.",
+    "ADD_PRESCRIPTION: user gives medicines/prescription to add. ASK_QUESTION: a question about food, medicines, symptoms, readings or safety. SMALL_TALK: greetings, thanks, sharing news, anything else.",
   ),
+  facts: z
+    .array(
+      z.object({
+        text: z.string().describe("One short third-person sentence, e.g. 'Had a fall at home (Nov 2026).'"),
+        category: z.enum(MEMORY_CATEGORIES),
+      }),
+    )
+    .describe(
+      "Important, lasting facts the user STATES in their latest message about the person: a diagnosis a doctor made, an event (fall, hospital visit, surgery), a doctor's instruction, a new allergy, a preference or routine. Empty if none. Never include numeric readings (sugar, BP, pulse…), questions, guesses or medicine doses.",
+    ),
 });
+export type MemoryFact = z.infer<typeof llmIntentSchema>["facts"][number];
 
 export const llmExtractedMedSchema = z.object({
   name: z.string().describe("Medicine name exactly as written (brand or generic)."),

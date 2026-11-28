@@ -1,6 +1,8 @@
-import type { InputMode, ProfileContext } from "@/lib/agent/state";
+import type { InputMode, ProfileContext, SavedMemory } from "@/lib/agent/state";
 import type { IntakeField, SafetyFlag, ScheduleEntry } from "@/lib/agent/schemas";
 import { FIELD_FORMAT_HINT } from "@/lib/agent/intake";
+import { formatReading } from "@/lib/memory/readings";
+import { hhmmInZone, ymdInZone } from "@/lib/schedule/time";
 
 const LANGUAGE_NAMES: Record<string, string> = { en: "English", hi: "Hindi (Devanagari script)" };
 
@@ -26,19 +28,36 @@ export function profileSummary(p: ProfileContext): string {
           .map((m) => `- ${m.name}${m.genericName ? ` (${m.genericName})` : ""} ${m.strength}, ${m.frequency}, ${m.foodRelation.toLowerCase().replace("_", " ")}`)
           .join("\n")
       : "- none";
+  const when = (iso: string) => {
+    const d = new Date(iso);
+    return `${ymdInZone(d, p.timezone)} ${hhmmInZone(d, p.timezone)}`;
+  };
+  const readings =
+    (p.recentReadings ?? []).length > 0
+      ? p.recentReadings.map((r) => `- ${formatReading(r)} on ${when(r.measuredAt)}`).join("\n")
+      : "- none recorded";
+  const notes =
+    (p.memoryNotes ?? []).length > 0
+      ? p.memoryNotes.map((n) => `- ${n.text} (noted ${ymdInZone(new Date(n.createdAt), p.timezone)})`).join("\n")
+      : "- none";
   return [
     `Person: ${p.name}${p.age ? `, ${p.age} years` : ""}${p.gender ? `, ${p.gender}` : ""}`,
     `Conditions: ${p.conditions.join(", ") || "none recorded"}`,
     `Allergies: ${p.allergies.join(", ") || "none recorded"}`,
     `Current medicines:\n${meds}`,
+    `Today is ${ymdInZone(new Date(), p.timezone)}. Recent readings (newest first, from the family's records):\n${readings}`,
+    `Remembered notes:\n${notes}`,
   ].join("\n");
 }
 
 export const ROUTER_PROMPT = [
-  "Classify the user's latest message for a medication assistant.",
+  "Classify the user's latest message for a medication assistant, and pull out facts worth remembering.",
   "ADD_PRESCRIPTION: they are giving medicines to add (a prescription, a list of medicines with doses, 'add metformin 500').",
-  "ASK_QUESTION: they ask about food, drinks, medicines, interactions, side effects, symptoms or what is safe.",
-  "SMALL_TALK: greetings, thanks, or anything else.",
+  "ASK_QUESTION: they ask about food, drinks, medicines, interactions, side effects, symptoms, readings or what is safe.",
+  "SMALL_TALK: greetings, thanks, sharing news, or anything else.",
+  "facts: only lasting, important things the user clearly states about the person in the LATEST message",
+  "(e.g. 'She fell in the bathroom last week' -> 'Had a fall in the bathroom.', 'Doctor said to walk 30 minutes daily').",
+  "Do not record readings (sugar, BP, pulse, weight, temperature): they are stored separately. Do not record questions or guesses.",
 ].join("\n");
 
 export const EXTRACT_PROMPT = [
@@ -84,6 +103,7 @@ export function answerPrompt(
   inputMode: InputMode,
   flags: SafetyFlag[],
   drugNotes: string[] = [],
+  saved: SavedMemory = { readings: [], notes: [] },
 ): string {
   const style =
     inputMode === "voice"
@@ -102,14 +122,20 @@ export function answerPrompt(
         ].join("\n")
       : "No safety rules were triggered. If the question is about a medicine or food you are not sure about, say so and suggest asking a doctor or pharmacist.";
   const notes = drugNotes.length > 0 ? `\nOfficial drug label excerpts (US FDA):\n${drugNotes.map((n) => `- ${n}`).join("\n")}` : "";
+  const savedText =
+    saved.readings.length + saved.notes.length > 0
+      ? `\nJust saved to ${profile.name}'s records: ${[...saved.readings, ...saved.notes].join("; ")}. Mention this in one short phrase.`
+      : "";
   return [
     style,
     "Never tell them to start, stop, skip or change a medicine or dose, and never diagnose.",
+    "Use the recent readings and remembered notes when they are relevant (e.g. 'What was her last sugar?'). Say when a reading was taken.",
     "",
     profileSummary(profile),
     "",
     flagText,
     notes,
+    savedText,
   ].join("\n");
 }
 

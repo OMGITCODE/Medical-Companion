@@ -17,15 +17,18 @@ export function heuristicIntent(text: string): Intent {
 export function routerNode(deps: AgentDeps) {
   return async (state: AgentStateT, config: LangGraphRunnableConfig): Promise<AgentUpdate> => {
     const input = lastHumanInput(state.messages);
-    if (!input || !state.profileContext) return { intent: "SMALL_TALK" };
+    if (!input || !state.profileContext) return { intent: "SMALL_TALK", pendingFacts: [] };
     // A photo is always a prescription upload; no need to ask the model.
-    if (input.imageDataUrl) return { intent: "ADD_PRESCRIPTION" };
+    if (input.imageDataUrl) return { intent: "ADD_PRESCRIPTION", pendingFacts: [] };
     try {
-      const intent = await deps.llm.classifyIntent({ messages: state.messages, profile: state.profileContext }, config);
-      return { intent };
+      const { intent, facts } = await deps.llm.classifyIntent(
+        { messages: state.messages, profile: state.profileContext },
+        config,
+      );
+      return { intent, pendingFacts: facts };
     } catch (err) {
       console.warn("[agent] router LLM failed, using heuristic", err);
-      return { intent: heuristicIntent(input.text) };
+      return { intent: heuristicIntent(input.text), pendingFacts: [] };
     }
   };
 }

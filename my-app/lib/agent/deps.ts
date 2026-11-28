@@ -6,11 +6,13 @@ import type {
   IntakeField,
   LlmExtraction,
   LlmFieldAnswer,
+  MemoryFact,
   PrecautionDraft,
   SafetyFlag,
   ScheduleEntry,
 } from "@/lib/agent/schemas";
-import type { InputMode, ProfileContext } from "@/lib/agent/state";
+import type { InputMode, ProfileContext, SavedMemory } from "@/lib/agent/state";
+import type { ParsedReading } from "@/lib/memory/readings";
 import type { DrugInfoClient } from "@/lib/safety/openfda";
 
 /**
@@ -18,10 +20,11 @@ import type { DrugInfoClient } from "@/lib/safety/openfda";
  * OpenAI + Prisma; tests pass fakes, so the graph logic is testable offline.
  */
 export interface AgentLLM {
+  /** Intent + any important facts stated in the latest message (one LLM call). */
   classifyIntent(
     input: { messages: BaseMessage[]; profile: ProfileContext },
     config?: RunnableConfig,
-  ): Promise<Intent>;
+  ): Promise<{ intent: Intent; facts: MemoryFact[] }>;
   extractPrescription(
     input: { text: string; imageDataUrl: string | null; profile: ProfileContext },
     config?: RunnableConfig,
@@ -42,6 +45,7 @@ export interface AgentLLM {
       inputMode: InputMode;
       safetyFlags: SafetyFlag[];
       drugNotes: string[];
+      savedMemory?: SavedMemory;
     },
     config?: RunnableConfig,
   ): Promise<string>;
@@ -66,6 +70,13 @@ export interface AgentStore {
     precautions: PrecautionDraft[];
     now: Date;
   }): Promise<SavedIntake>;
+  /** Long-term memory. Notes already stored (same text) are skipped. */
+  saveMemory(input: {
+    profileId: string;
+    readings: (ParsedReading & { measuredAt: Date; note: string })[];
+    facts: MemoryFact[];
+    threadId: string | null;
+  }): Promise<{ readings: number; notes: string[] }>;
 }
 
 export type AgentDeps = {

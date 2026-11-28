@@ -66,6 +66,24 @@ export async function requireUserId(req: Request): Promise<string> {
   return userId;
 }
 
+/** Validates URL query parameters (single values) with a zod schema. */
+export function parseQuery<T>(req: Request, schema: ZodType<T>): T {
+  const params = Object.fromEntries(new URL(req.url).searchParams.entries());
+  return schema.parse(params);
+}
+
+/** JSON body; an empty body is treated as {} (for endpoints whose fields all have defaults). */
+export async function parseOptionalJson<T>(req: Request, schema: ZodType<T>): Promise<T> {
+  const text = await req.text();
+  if (!text.trim()) return schema.parse({});
+  try {
+    return schema.parse(JSON.parse(text));
+  } catch (err) {
+    if (err instanceof SyntaxError) throw new ApiError(400, "BAD_REQUEST", "Request body must be valid JSON.");
+    throw err;
+  }
+}
+
 export async function parseJson<T>(req: Request, schema: ZodType<T>): Promise<T> {
   let body: unknown;
   try {

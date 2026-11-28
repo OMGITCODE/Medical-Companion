@@ -80,6 +80,8 @@ model Profile {
   precautions      Precaution[]
   alerts           Alert[]
   chatThreads      ChatThread[]
+  readings         HealthReading[]
+  memoryNotes      MemoryNote[]
 
   @@index([ownerId])
 }
@@ -170,4 +172,78 @@ model ChatThread {
   createdAt         DateTime @default(now())
 
   @@index([profileId])
+}
+
+// ---------------------------------------------------------------------------
+// Long-term memory: vital-sign readings and important notes, per profile.
+// Readings are parsed deterministically from chat (never by the LLM) or added manually.
+// ---------------------------------------------------------------------------
+
+enum ReadingKind {
+  BLOOD_SUGAR
+  BLOOD_PRESSURE
+  PULSE
+  SPO2
+  WEIGHT
+  TEMPERATURE
+}
+
+enum ReadingContext {
+  FASTING
+  AFTER_MEAL
+  BEDTIME
+  RANDOM
+}
+
+enum MemorySource {
+  CHAT
+  MANUAL
+  DEVICE
+}
+
+enum MemoryCategory {
+  CONDITION
+  EVENT
+  DOCTOR_INSTRUCTION
+  ALLERGY
+  PREFERENCE
+  OTHER
+}
+
+model HealthReading {
+  id         String          @id @default(cuid())
+  profileId  String
+  profile    Profile         @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  kind       ReadingKind
+  /// Blood sugar mg/dL, BP systolic mmHg, pulse bpm, SpO2 %, weight kg, temperature °F.
+  value      Float
+  /// BP diastolic.
+  value2     Float?
+  unit       String
+  context    ReadingContext?
+  measuredAt DateTime
+  source     MemorySource    @default(CHAT)
+  /// The sentence it was read from (chat) or a manual note.
+  note       String?
+  threadId   String?
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @default(now()) @updatedAt
+
+  @@index([profileId, kind, measuredAt])
+  @@index([profileId, updatedAt])
+}
+
+model MemoryNote {
+  id        String         @id @default(cuid())
+  profileId String
+  profile   Profile        @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  text      String
+  category  MemoryCategory @default(OTHER)
+  source    MemorySource   @default(CHAT)
+  threadId  String?
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @default(now()) @updatedAt
+
+  @@index([profileId, createdAt])
+  @@index([profileId, updatedAt])
 }

@@ -1,15 +1,19 @@
 import { Annotation, messagesStateReducer } from "@langchain/langgraph";
 import type { BaseMessage } from "@langchain/core/messages";
+import type { ReadingContextT, ReadingKindT } from "@/lib/memory/readings";
 import type {
   ConfirmedMed,
   ExtractedMed,
   Intent,
+  MemoryFact,
   PrecautionDraft,
   SafetyFlag,
   ScheduleEntry,
 } from "@/lib/agent/schemas";
 
 export type InputMode = "text" | "voice";
+
+export type SavedMemory = { readings: string[]; notes: string[] };
 
 export type ProfileContext = {
   id: string;
@@ -20,6 +24,16 @@ export type ProfileContext = {
   allergies: string[];
   language: string;
   timezone: string;
+  /** Long-term memory: latest readings (newest first) and important notes. */
+  recentReadings: {
+    kind: ReadingKindT;
+    value: number;
+    value2: number | null;
+    unit: string;
+    context: ReadingContextT | null;
+    measuredAt: string;
+  }[];
+  memoryNotes: { text: string; category: string; createdAt: string }[];
   medications: {
     id: string;
     name: string;
@@ -54,6 +68,10 @@ export const AgentState = Annotation.Root({
   safetyFlags: value<SafetyFlag[]>(() => []),
   /** Short OpenFDA label excerpts given to the answer LLM as context. */
   drugNotes: value<string[]>(() => []),
+  /** Facts the router found in the latest message, saved by the memorize node. */
+  pendingFacts: value<MemoryFact[]>(() => []),
+  /** What this turn saved to long-term memory (shown to the user). */
+  savedMemory: value<SavedMemory>(() => ({ readings: [], notes: [] })),
   finalAnswer: value<string | null>(() => null),
 });
 

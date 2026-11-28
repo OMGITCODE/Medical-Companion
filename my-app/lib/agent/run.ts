@@ -3,13 +3,20 @@ import { Command } from "@langchain/langgraph";
 import type { AgentGraph } from "@/lib/agent/graph";
 import { humanMessage } from "@/lib/agent/messages";
 import type { AgentInterrupt, Intent, SafetyFlag } from "@/lib/agent/schemas";
-import type { AgentStateT, AgentUpdate, InputMode } from "@/lib/agent/state";
+import type { AgentStateT, AgentUpdate, InputMode, SavedMemory } from "@/lib/agent/state";
 
 export type AgentEvent =
   | { type: "thread"; threadId: string }
   | { type: "token"; text: string }
   | { type: "interrupt"; interrupt: AgentInterrupt }
-  | { type: "final"; text: string; intent: Intent | null; safetyFlags: SafetyFlag[] }
+  | {
+      type: "final";
+      text: string;
+      intent: Intent | null;
+      safetyFlags: SafetyFlag[];
+      /** What this turn saved to long-term memory (readings and notes, human-readable). */
+      savedMemory: SavedMemory;
+    }
   | { type: "error"; code: "AGENT_ERROR"; message: string };
 
 export type AgentRunInput =
@@ -94,5 +101,6 @@ export async function* runAgentTurn(
     text: values?.finalAnswer ?? "",
     intent: values?.intent ?? null,
     safetyFlags: values?.safetyFlags ?? [],
+    savedMemory: values?.savedMemory ?? { readings: [], notes: [] },
   };
 }

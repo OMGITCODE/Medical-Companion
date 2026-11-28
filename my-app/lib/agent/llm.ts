@@ -68,7 +68,7 @@ export function createOpenAILLM(): AgentLLM {
         [new SystemMessage(`${systemPrompt(profile.language)}\n\n${ROUTER_PROMPT}`), ...recent(messages)],
         config,
       );
-      return out.intent;
+      return { intent: out.intent, facts: out.facts.slice(0, 5) };
     },
 
     async extractPrescription({ text, imageDataUrl, profile }, config) {
@@ -106,12 +106,12 @@ export function createOpenAILLM(): AgentLLM {
       return out.precautions.slice(0, 8);
     },
 
-    async answer({ messages, profile, inputMode, safetyFlags, drugNotes }, config) {
+    async answer({ messages, profile, inputMode, safetyFlags, drugNotes, savedMemory }, config) {
       try {
         const res = await model("text", 0.2).invoke(
           [
             new SystemMessage(
-              `${systemPrompt(profile.language)}\n\n${answerPrompt(profile, inputMode, safetyFlags, drugNotes)}`,
+              `${systemPrompt(profile.language)}\n\n${answerPrompt(profile, inputMode, safetyFlags, drugNotes, savedMemory)}`,
             ),
             ...recent(messages, 10),
           ],
