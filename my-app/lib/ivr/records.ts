@@ -5,7 +5,7 @@ export async function loadRecord(profileId: string, phone: string, now = new Dat
   return db.profile.findFirst({
     where: { id: profileId, owner: { phone } },
     select: {
-      ivrCredential: { select: { hash: true } }, conditions: true, allergies: true,
+      name: true, ivrCredential: { select: { hash: true } }, conditions: true, allergies: true,
       medications: {
         where: { active: true, startDate: { lte: now }, OR: [{ endDate: null }, { endDate: { gte: now } }] },
         select: { name: true, strength: true, genericName: true, indication: true, frequency: true, timesOfDay: true, foodRelation: true },

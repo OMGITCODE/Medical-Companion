@@ -26,6 +26,15 @@ const text = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slic
 const cleanName = (v: unknown) => text(v, 80).replace(/^(?:my name is|this is|i am|i'm)\s+/i, "").replace(/[.!?]+$/, "").trim();
 const validName = (s: string) => /^[\p{L}\p{M}][\p{L}\p{M} .'’-]{0,79}$/u.test(s);
 
+/** After a PIN check: who the caller is and what their record holds, so the agent can greet them by name. */
+async function verifiedIntro(profileId: string) {
+  const p = await db.profile.findUniqueOrThrow({ where: { id: profileId },
+    select: { name: true, conditions: true, _count: { select: { medications: { where: { active: true } } } } } });
+  const conditions = p.conditions.length ? "Recorded conditions: " + p.conditions.join(", ") + "." : "No conditions are recorded.";
+  return `PIN verified. This is the profile for ${p.name}. ${conditions} Active medicines on record: ${p._count.medications}. ` +
+    `Greet ${p.name} by name, briefly mention the recorded conditions, then ask what they would like to know about their medicines, allergies, conditions or food guidance.`;
+}
+
 export async function POST(req: Request, { params }: Ctx) {
   if (!process.env.ELEVENLABS_AGENT_SECRET) return new Response("Phone agent is not configured", { status: 503 });
   if (!authorized(req)) return new Response("Forbidden", { status: 403 });
@@ -70,7 +79,7 @@ export async function POST(req: Request, { params }: Ctx) {
         const verified = await verifyPin(phone, profileId, digits(body.pin));
         if (!verified) return reply(unavailable, { verified: false });
         await markVerified(conversationId, profileId, verified);
-        return reply("PIN verified. Ask what they would like to know about their medicines, allergies, conditions or food guidance.", { verified: true });
+        return reply(await verifiedIntro(profileId), { verified: true });
       }
 
       case "register": {
@@ -87,7 +96,7 @@ export async function POST(req: Request, { params }: Ctx) {
             select: { profiles: { select: { id: true } } },
           });
           await markVerified(conversationId, user.profiles[0].id, version(hash));
-          return reply("The profile is registered and verified. Ask what they would like to know.", { registered: true });
+          return reply("The profile is registered and verified as " + name + ". Greet them by name and ask what they would like to know.", { registered: true });
         } catch (err) {
           if (err && typeof err === "object" && "code" in err && err.code === "P2002")
             return reply("This number is already registered. Ask for the profile PIN instead.", { registered: false });

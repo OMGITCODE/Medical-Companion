@@ -1,6 +1,6 @@
 type Medicine = { name: string; genericName: string | null; indication: string | null; strength: string; frequency: string; timesOfDay: string[]; foodRelation: string };
 type Guide = { condition: string; aliases: string[]; diet: string; source: string };
-type RecordData = { conditions: string[]; allergies: string[]; medications: Medicine[] };
+type RecordData = { name?: string; conditions: string[]; allergies: string[]; medications: Medicine[] };
 export const scopePrompt = "I can read your recorded medicines, allergies and conditions, or look up saved food guidance for a condition.";
 const noPrescription = "I cannot find a matching current prescription in your record. Ask your clinician which medicine is right for you.";
 
@@ -21,6 +21,9 @@ export function answerQuestion(question: string, record: RecordData, guides: Gui
   const q = normalize(question);
   if (/\b(code|coding|programming|python|javascript|poem|weather|recipe)\b/.test(q) || /c\+\+/i.test(question)) return scopePrompt;
   if (/\b(overdose|overdosed|can t breathe|cannot breathe|chest pain)\b/.test(q)) return "For a possible emergency, contact local emergency services now.";
+  // Only reached after PIN verification, so the caller may hear their own profile name.
+  if (record.name && /\b(my name|who am i|which profile|whose profile|saved (as|with|under))\b/.test(q))
+    return "You are verified as the profile for " + record.name + ".";
   if (/\b(double|increase|decrease|stop|skip|missed|extra|change|safe to take|should i take more)\b/.test(q))
     return "For changes to treatment or missed doses, ask your clinician or pharmacist.";
   const named = record.medications.filter(m => [m.name, m.genericName].some(n => n && contains(q, n)));
@@ -37,9 +40,13 @@ export function answerQuestion(question: string, record: RecordData, guides: Gui
   const namesCondition = /\b(?:for|with|i have|diagnosed with)\s+(?!(?:me|my conditions?|my diet|my meals?)$)/.test(q);
   const requested = explicit.length || namesCondition ? explicit : saved;
   if (/\b(food|foods|diet|eat|eating|drink|drinks|avoid eating)\b/.test(q)) {
-    if (requested.length > 1) return "Which condition are you asking about?";
-    const guide = requested[0];
-    return guide ? "General food guidance for " + guide.condition + ". " + guide.diet : "I have no matching food guidance. Please name the condition in your question.";
+    // Several conditions: give the general guidance for each rather than asking the caller to choose.
+    if (requested.length)
+      return requested.slice(0, 3).map(g => "General food guidance for " + g.condition + ". " + g.diet).join(" ") +
+        " This is general guidance, not advice about a specific dish. Ask your clinician or dietitian if unsure.";
+    if (!explicit.length && !namesCondition && record.conditions.length)
+      return "Your record lists " + record.conditions.join(", ") + ", but I have no saved food guidance for these. Please ask your clinician or dietitian.";
+    return "I have no matching food guidance. Please name the condition in your question.";
   }
   if (/\b(allergies|allergic to)\b/.test(q))
     return record.allergies.length ? "Your recorded allergies are " + record.allergies.join(", ") + "." : "No allergies are listed in your record.";
