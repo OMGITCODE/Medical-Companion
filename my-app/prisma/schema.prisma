@@ -1,0 +1,173 @@
+// Medicine Companion data model.
+// Prisma 7: the connection URL lives in prisma.config.ts and the client
+// talks to Postgres through the `pg` driver adapter (see lib/db.ts).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum MedicationForm {
+  TABLET
+  CAPSULE
+  SYRUP
+  INSULIN
+  DROPS
+  OTHER
+}
+
+enum FoodRelation {
+  BEFORE_FOOD
+  AFTER_FOOD
+  WITH_FOOD
+  ANY
+}
+
+enum DoseStatus {
+  PENDING
+  TAKEN
+  MISSED
+  SNOOZED
+}
+
+enum Severity {
+  INFO
+  WARN
+  ASK_DOCTOR
+}
+
+enum AlertType {
+  MISSED_DOSE
+  REFILL
+  SAFETY
+}
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  /// E.164, e.g. "+919876543210". Nullable only for accounts created before it was required.
+  phone        String?   @unique
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  profiles     Profile[]
+}
+
+model Profile {
+  id               String       @id @default(cuid())
+  ownerId          String
+  owner            User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name             String
+  age              Int?
+  gender           String?
+  conditions       String[]     @default([])
+  allergies        String[]     @default([])
+  language         String       @default("en")
+  // IANA zone. Medication timesOfDay ("08:00") are wall-clock times in this zone.
+  timezone         String       @default("Asia/Kolkata")
+  voiceId         String?
+  voiceSpeed       Float        @default(0.9)
+  readRepliesAloud Boolean      @default(true)
+  elderMode        Boolean      @default(true)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @default(now()) @updatedAt
+  medications      Medication[]
+  doseEvents       DoseEvent[]
+  precautions      Precaution[]
+  alerts           Alert[]
+  chatThreads      ChatThread[]
+
+  @@index([ownerId])
+}
+
+model Medication {
+  id              String         @id @default(cuid())
+  profileId       String
+  profile         Profile        @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  name            String
+  genericName     String?
+  strength        String
+  form            MedicationForm @default(TABLET)
+  frequency       String
+  timesOfDay      String[]       @default([])
+  foodRelation    FoodRelation   @default(ANY)
+  startDate       DateTime       @default(now())
+  endDate         DateTime?
+  pillsRemaining  Int?
+  refillThreshold Int            @default(5)
+  notes           String?
+  active          Boolean        @default(true)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @default(now()) @updatedAt
+  doseEvents      DoseEvent[]
+  precautions     Precaution[]
+
+  @@index([profileId])
+}
+
+model DoseEvent {
+  id           String     @id @default(cuid())
+  medicationId String
+  medication   Medication @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+  profileId    String
+  profile      Profile    @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  scheduledAt  DateTime
+  takenAt      DateTime?
+  status       DoseStatus @default(PENDING)
+  snoozedUntil DateTime?
+  updatedAt    DateTime   @default(now()) @updatedAt
+
+  // One dose per medication per slot, so top-up jobs are idempotent.
+  @@unique([medicationId, scheduledAt])
+  @@index([profileId])
+  @@index([profileId, scheduledAt])
+  @@index([status, scheduledAt])
+  @@index([profileId, updatedAt])
+}
+
+model Precaution {
+  id           String      @id @default(cuid())
+  profileId    String
+  profile      Profile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  medicationId String?
+  medication   Medication? @relation(fields: [medicationId], references: [id], onDelete: Cascade)
+  text         String
+  severity     Severity    @default(INFO)
+  createdAt    DateTime    @default(now())
+
+  @@index([profileId])
+}
+
+model Alert {
+  id        String    @id @default(cuid())
+  profileId String
+  profile   Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  type      AlertType
+  message   String
+  /// Optional links: dedupe refill alerts per medicine, deep-link missed-dose alerts.
+  medicationId String?
+  doseEventId  String?   @unique
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @default(now()) @updatedAt
+
+  @@index([profileId])
+  @@index([profileId, createdAt])
+  @@index([updatedAt])
+  @@index([medicationId, type])
+}
+
+model ChatThread {
+  id                String   @id @default(cuid())
+  profileId         String
+  profile           Profile  @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  langgraphThreadId String   @unique
+  title             String
+  createdAt         DateTime @default(now())
+
+  @@index([profileId])
+}

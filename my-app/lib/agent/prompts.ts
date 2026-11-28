@@ -1,0 +1,124 @@
+import type { InputMode, ProfileContext } from "@/lib/agent/state";
+import type { IntakeField, SafetyFlag, ScheduleEntry } from "@/lib/agent/schemas";
+import { FIELD_FORMAT_HINT } from "@/lib/agent/intake";
+
+const LANGUAGE_NAMES: Record<string, string> = { en: "English", hi: "Hindi (Devanagari script)" };
+
+export function languageName(code: string): string {
+  return LANGUAGE_NAMES[code] ?? "English";
+}
+
+/** Shared system prompt for every LLM call. */
+export function systemPrompt(language: string): string {
+  return [
+    "You are a medication reminder and information assistant for elderly people and their caregivers.",
+    "You are NOT a doctor. Never diagnose, and never tell anyone to start, stop or change a dose.",
+    "Be concise and kind. Use simple words and short sentences.",
+    `Answer in ${languageName(language)}.`,
+    "If you are unsure, say so and recommend asking a doctor or pharmacist.",
+  ].join(" ");
+}
+
+export function profileSummary(p: ProfileContext): string {
+  const meds =
+    p.medications.length > 0
+      ? p.medications
+          .map((m) => `- ${m.name}${m.genericName ? ` (${m.genericName})` : ""} ${m.strength}, ${m.frequency}, ${m.foodRelation.toLowerCase().replace("_", " ")}`)
+          .join("\n")
+      : "- none";
+  return [
+    `Person: ${p.name}${p.age ? `, ${p.age} years` : ""}${p.gender ? `, ${p.gender}` : ""}`,
+    `Conditions: ${p.conditions.join(", ") || "none recorded"}`,
+    `Allergies: ${p.allergies.join(", ") || "none recorded"}`,
+    `Current medicines:\n${meds}`,
+  ].join("\n");
+}
+
+export const ROUTER_PROMPT = [
+  "Classify the user's latest message for a medication assistant.",
+  "ADD_PRESCRIPTION: they are giving medicines to add (a prescription, a list of medicines with doses, 'add metformin 500').",
+  "ASK_QUESTION: they ask about food, drinks, medicines, interactions, side effects, symptoms or what is safe.",
+  "SMALL_TALK: greetings, thanks, or anything else.",
+].join("\n");
+
+export const EXTRACT_PROMPT = [
+  "Extract every medicine from this prescription.",
+  "Rules:",
+  "- Copy only what is written. NEVER guess or fill in missing information: use null instead.",
+  "- strength must include the unit as written (e.g. '500 mg'). If no strength is written, null.",
+  "- frequency: copy the wording or pattern as written ('1-0-1', 'BD', 'twice daily', 'HS', 'SOS'). null if absent.",
+  "- foodRelation: only if the prescription says before/after/with food (AC = before, PC = after). Otherwise null.",
+  "- durationDays: only if a duration is written ('5 days', 'x 5/7' = 5, '1 month' = 30). Otherwise null.",
+  "- Ignore doctor name, patient name, diagnosis text and pharmacy details.",
+  "- If it is not a prescription or cannot be read, return no medicines and unreadable = true.",
+].join("\n");
+
+export function fieldNormalizePrompt(field: IntakeField, question: string, medicineName: string): string {
+  return [
+    `We asked the user about the medicine "${medicineName}": "${question}"`,
+    `Rewrite their answer in English as ${FIELD_FORMAT_HINT[field]}.`,
+    "Only use what the user actually said. If they did not answer the question, value = null.",
+    "If they say they don't know, set userDoesNotKnow = true.",
+  ].join("\n");
+}
+
+export function precautionsPrompt(profile: ProfileContext, schedule: ScheduleEntry[]): string {
+  const sched = schedule
+    .map((s) => `- ${s.name} ${s.strength}: ${s.asNeeded ? "as needed" : s.timesOfDay.join(", ")}, ${s.foodRelation.toLowerCase().replace("_", " ")}`)
+    .join("\n");
+  return [
+    "Write 2 to 6 short, plain-language precautions for this person about their NEW medicines below.",
+    "Each precaution is one sentence an elderly person understands.",
+    "Use severity ASK_DOCTOR for anything that needs a doctor's or pharmacist's check (e.g. a possible clash with a condition, allergy or existing medicine),",
+    "WARN for important cautions (alcohol, dizziness, specific foods), and INFO for general tips.",
+    "Never tell them to start, stop or change a dose.",
+    "",
+    profileSummary(profile),
+    "",
+    `New medicines:\n${sched}`,
+  ].join("\n");
+}
+
+export function answerPrompt(
+  profile: ProfileContext,
+  inputMode: InputMode,
+  flags: SafetyFlag[],
+  drugNotes: string[] = [],
+): string {
+  const style =
+    inputMode === "voice"
+      ? "This reply will be spoken aloud: at most 3 short spoken-style sentences. No lists, no symbols, no formatting, no URLs."
+      : "Use short paragraphs and simple words. A short bullet list is fine if it helps.";
+  const serious = flags.some((f) => f.severity !== "INFO");
+  const flagText =
+    flags.length > 0
+      ? [
+          "Deterministic safety checks found the following. They are correct and final:",
+          ...flags.map((f) => `- [${f.severity}] ${f.message}`),
+          "Explain WHY in simple words. Never contradict these, never make them sound less serious,",
+          serious
+            ? "and never say it is safe, fine or no problem. The WARN / ASK_DOCTOR items are shown to the user right after your answer, so you don't need to repeat them word for word."
+            : "and you may mention the INFO items briefly.",
+        ].join("\n")
+      : "No safety rules were triggered. If the question is about a medicine or food you are not sure about, say so and suggest asking a doctor or pharmacist.";
+  const notes = drugNotes.length > 0 ? `\nOfficial drug label excerpts (US FDA):\n${drugNotes.map((n) => `- ${n}`).join("\n")}` : "";
+  return [
+    style,
+    "Never tell them to start, stop, skip or change a medicine or dose, and never diagnose.",
+    "",
+    profileSummary(profile),
+    "",
+    flagText,
+    notes,
+  ].join("\n");
+}
+
+export function rewritePrompt(problems: string[], inputMode: InputMode): string {
+  return [
+    "Rewrite the assistant answer below so that it follows the rules. Problems found:",
+    ...problems.map((p) => `- ${p}`),
+    "Keep everything else that is helpful, keep it short and kind, and keep the same language.",
+    inputMode === "voice" ? "At most 3 short spoken sentences, no formatting." : "Short paragraphs, simple words.",
+    "Return only the rewritten answer.",
+  ].join("\n");
+}
