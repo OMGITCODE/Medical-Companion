@@ -1,3 +1,4 @@
 {
+  "regions": ["sin1"],
   "crons": [{ "path": "/api/jobs/check-missed", "schedule": "0 3 * * *" }]
 }
